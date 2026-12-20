@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import sharp from "sharp";
 import { preview } from "vite";
 import { mkdir } from "node:fs/promises";
 const folder = "../design/playtest/public";
@@ -8,6 +9,46 @@ const server = await preview({
   build: { outDir: "dist-public" },
   preview: { host: "127.0.0.1", port: 0 },
 });
+// Measure the visible vehicle silhouette without the scene artwork or menu.
+async function checkShowroom(page) {
+  const plate = await page.locator("#workshop").boundingBox();
+  const dock = await page.locator(".bottom").boundingBox();
+  const panel = await page.locator(".panel").boundingBox();
+  const { width, height } = page.viewportSize();
+  const png = await page.screenshot({
+    omitBackground: true,
+    scale: "css",
+    style:
+      "body {background: transparent!important} .backdrop, #screen {visibility:hidden}",
+  });
+  const pixels = await sharp(png)
+    .ensureAlpha()
+    .extractChannel("alpha")
+    .raw()
+    .toBuffer();
+  let left = width,
+    right = 0,
+    bottom = 0;
+  for (let i = 0; i < pixels.length; i++) {
+    if (pixels[i] < 245) continue;
+    left = Math.min(left, i % width);
+    right = Math.max(right, i % width);
+    bottom = Math.floor(i / width);
+  }
+  const center = plate.x + plate.width * 0.35;
+  const depth = (bottom - plate.y) / plate.height;
+  console.log({ width, left, right, bottom, center, depth });
+  assert.ok(left > 0 && right < width - 1 && left < right);
+  assert.ok(Math.abs((left + right) / 2 - center) < width * 0.07);
+  assert.ok(depth > 0.74 && depth < 0.95, "Vehicle must sit on platform");
+  assert.ok(bottom < dock.y, "Navigation must clear the vehicle");
+  assert.ok(dock.y + dock.height <= panel.y || dock.x + dock.width <= panel.x);
+  assert.ok(
+    await page
+      .locator(".panel")
+      .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+  );
+}
 let browser;
 try {
   browser = await chromium.launch({
@@ -42,6 +83,8 @@ try {
       mode === "race" ? /SKULL PASS/i : /DUST CITY/i,
     );
     assert.equal(await p.locator("[data-action=lan]").count(), 0);
+    await p.waitForTimeout(500);
+    await checkShowroom(p);
     await p.locator("[data-action=garage]").click();
     await p.locator("[data-action=inspect]").click();
     await p.waitForTimeout(550);
@@ -49,6 +92,7 @@ try {
       await p.locator("[data-action=inspect]").getAttribute("aria-pressed"),
       "true",
     );
+    await checkShowroom(p);
     await p.screenshot({ path: folder + "/garage-" + width + ".png" });
     await p.locator("[data-action=home]").click();
     await p.locator("[data-action=play]").click();

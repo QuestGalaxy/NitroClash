@@ -911,12 +911,23 @@ export async function world(canvas) {
       ])
         t.get(k).color.set(v);
   }
+  const workshop = document.getElementById("workshop");
+  const floor = new T.Vector3();
   let savedW = 0,
     savedH = 0;
   const fog = new T.FogExp2(0xb86755, 0.005);
   function render(g, id, rotation, colors, dt, reduce, kit, zoom = 0) {
     if (mobile) {
-      const ratio = g ? adjust(dt) : maxRatio;
+      const ratio = g
+        ? adjust(dt)
+        : Math.min(
+            devicePixelRatio,
+            2.25,
+            Math.max(
+              maxRatio,
+              Math.sqrt(1800000 / (canvas.clientWidth * canvas.clientHeight)),
+            ),
+          );
       if (Math.abs(renderer.getPixelRatio() - ratio) > 0.001)
         renderer.setPixelRatio(ratio);
     }
@@ -967,22 +978,27 @@ export async function world(canvas) {
     if (!g) {
       rim.color.setHex(0xffaf75);
       smoothHeading = null;
-      const portrait = w / h < 1.14;
+      const portrait = w / h <= 1.14;
       cam.fov = 36 - zoom * (portrait ? 3 : 5);
       const radius = portrait
-        ? Math.max(9, 10 / cam.aspect)
-        : Math.max(7.25, 15.5 / cam.aspect);
+        ? Math.max(15.4, 9.15 / cam.aspect)
+        : Math.max(10.2, 16.5 / cam.aspect);
       cam.position.set(
         radius * sin(rotation),
         1.13 + radius * 0.21,
         radius * cos(rotation),
       );
       cam.lookAt(0, 1.16, 0);
+      // Pin the tire plane to the turntable in the workshop artwork, even during zoom.
+      const stage = workshop.getBoundingClientRect();
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      floor.set(0, 0, 0).project(cam);
       cam.setViewOffset(
         w,
         h,
-        portrait ? 0 : w * 0.158,
-        portrait ? h * 0.22 : h * 0.016,
+        (w * (1 + floor.x)) / 2 - (stage.left + stage.width * 0.35),
+        (h * (1 - floor.y)) / 2 - (stage.top + stage.height * 0.74),
         w,
         h,
       );

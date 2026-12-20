@@ -18,13 +18,29 @@ body {
   margin: 0;
   overflow: hidden;
   color: #fff9e8;
-  background: #19171c url(/workshop.png) center/100% 100% no-repeat;
+  background: #0d0e16;
+  position: relative;
+  --stage: 54%;
+  --dock: min(92%, 640px);
   height: 100vh;
   height: 100dvh;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
   text-transform: uppercase;
+}
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+#workshop {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  background:
+    linear-gradient(#09091480, transparent 24% 84%, #0d0e16),
+    url(/workshop.png) center/100% 100% no-repeat;
 }
 #view,
 #screen,
@@ -352,10 +368,13 @@ button.gold,
   }
 }
 @media (max-aspect-ratio: 114/100) {
-  body {
-    background-size: auto 65%;
-    background-position: 26% top;
-    background-color: #12131a;
+  #workshop {
+    height: var(--stage);
+    width: auto;
+    min-width: 143%;
+    aspect-ratio: 2;
+    left: 50%;
+    transform: translateX(-35%);
   }
   .panel {
     width: 94%;
@@ -381,8 +400,11 @@ button.gold,
   }
   .bottom {
     position: absolute;
-    top: 45%;
-    font-size: 0.72em;
+    top: calc(var(--stage) - 3%);
+    width: var(--dock);
+    left: 50%;
+    translate: -50% 0;
+    font-size: clamp(14px, 4.3vw, 22px);
   }
   #meters {
     width: 45vw;
@@ -625,23 +647,31 @@ button.gold,
   .home .brand {
     font-size: clamp(16px, 5.3vw, 25px);
   }
-  .home .panel {
-    width: 94%;
-    bottom: 2vh;
-    max-height: 48%;
-    gap: 1vh;
+  #screen.home {
+    background: none;
+  }
+  #screen:is(.garage, .shop, .home) .panel {
+    top: calc(var(--stage) - 3% + max(44px, 6dvh) + 1.8dvh);
+    bottom: max(1.8dvh, env(safe-area-inset-bottom));
+    left: 50%;
+    translate: -50% 0;
+    width: var(--dock);
+    max-height: none;
+    padding: 0.25em 0.45em;
+    gap: 1dvh;
+    font-size: clamp(14px, 2.2dvh, 24px);
   }
   .home .mode,
   .home .gold {
-    min-height: clamp(44px, 8vh, 86px);
+    flex: 1 0 44px;
+    min-height: 44px;
     font-size: clamp(19px, 3.3vh, 31px) !important;
   }
   .home h1 {
-    font-size: 3.7vh;
+    font-size: clamp(23px, 3.7dvh, 40px);
   }
   .bottom button {
-    font-size: 0.96em;
-    min-height: 44px;
+    font-size: 1em;
   }
   #meters {
     width: 49vw;
@@ -904,6 +934,29 @@ button.gold,
 #notice[data-lights="2"] {
   --third: #625047;
 }
+@media not all and (max-aspect-ratio: 114/100) {
+  #workshop {
+    top: -7%;
+  }
+  .bottom {
+    max-width: calc(59% - var(--safe));
+    font-size: clamp(12px, min(2.9vh, 1.86vw), 32px);
+  }
+  .bottom button {
+    padding-inline: 0.56em;
+  }
+  .bottom > * {
+    white-space: nowrap;
+  }
+  .bottom .exit-site {
+    background: linear-gradient(165deg, #383b40ee, #101118f7);
+    border: 1px solid #ffffff64;
+    transform: skewX(-8deg);
+    border-radius: 4px;
+    min-height: max(44px, 9vh);
+    font-size: 1.22em;
+  }
+}
 .exit-site {
   color: white;
   text-decoration: none;
@@ -1024,11 +1077,11 @@ button.gold,
   @keyframes panelEnter {
     from {
       opacity: 0;
-      translate: 1.2em 0;
+      transform: translateY(10px);
     }
     to {
       opacity: 1;
-      translate: 0 0;
+      transform: translateY(0);
     }
   }
   .garage .swatches button {
@@ -1036,12 +1089,6 @@ button.gold,
   }
   .garage .swatches button:active {
     transform: scale(0.86);
-  }
-}
-@media (max-width: 480px) {
-  .garage .bottom button {
-    padding-inline: 0.56em;
-    font-size: 0.88em;
   }
 }
 #threat {
@@ -1062,5 +1109,107 @@ button.gold,
 @media (orientation: portrait) {
   #threat {
     top: 15vh;
+  }
+}
+
+.home .mode.selected::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 1em;
+  height: 0.8em;
+  background: var(--y);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.specs {
+  display: grid;
+  gap: 0.4em;
+  padding-block: 0.4em;
+  border-block: 1px solid #ffffff29;
+}
+.garage .swatches {
+  padding: 5px;
+  gap: 10px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  touch-action: pan-x;
+}
+.garage .swatches button {
+  flex: none;
+  touch-action: pan-x;
+}
+.garage button.gold:disabled {
+  background: linear-gradient(#393743, #24242d);
+  border-color: #ffffff3b;
+  color: #eee9df;
+  opacity: 1;
+}
+.garage button.gold:disabled svg {
+  color: var(--y);
+}
+@media (max-aspect-ratio: 114/100) {
+  .bottom > :is(button, .exit-site) {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 0.2em;
+    gap: 0.32em;
+    white-space: nowrap;
+    min-height: max(44px, 6dvh);
+    background: linear-gradient(#32323df7, #171821);
+    border: 1px solid #ffffff50;
+    border-radius: 4px;
+    transform: skewX(-8deg);
+    box-shadow:
+      inset 0 -3px #0003,
+      0 4px 10px #0006;
+  }
+  .exit-site svg {
+    color: var(--y);
+  }
+  .home .panel > small {
+    text-align: center;
+    width: 100%;
+    background: none;
+    padding: 0;
+  }
+  .garage .panel {
+    background: none;
+    box-shadow: none;
+    border: none;
+  }
+  .garage .gold {
+    min-height: 44px;
+    padding: 0.25em;
+    flex: 1 0 44px;
+    max-height: 8dvh;
+  }
+  .garage .panel > small:last-child {
+    text-align: center;
+  }
+  .garage .specs {
+    gap: 0.65em;
+    padding-block: 0.65em;
+  }
+  .garage h2 {
+    font-size: 1.65em;
+  }
+  .garage .panel > small:first-of-type {
+    color: #b7bbca;
+    letter-spacing: 0.09em;
+  }
+  .garage .brand,
+  .shop .brand {
+    font-size: clamp(16px, 5.5vw, 28px);
+  }
+}
+@media (max-aspect-ratio: 114/100) and (max-height: 700px) {
+  #screen:is(.garage, .shop, .home) .panel {
+    gap: 0.6dvh;
+    padding-block: 0;
+  }
+  .garage .specs {
+    gap: 0.22em;
+    padding-block: 0.24em;
   }
 }

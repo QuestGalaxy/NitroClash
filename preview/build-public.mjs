@@ -10,10 +10,11 @@ try {
     const source = "public/" + name;
     if (name.endsWith(".glb")) await copyFile(source, dir + "/" + name);
     if (name.endsWith(".png")) {
-      const width = name.endsWith("-v1.png") ? 600 : 1600;
+      const width =
+        name === "workshop.png" ? 1774 : name.endsWith("-v1.png") ? 600 : 1600;
       await sharp(source)
         .resize({ width, withoutEnlargement: true })
-        .webp({ quality: 87 })
+        .webp({ quality: name === "workshop.png" ? 93 : 87 })
         .toFile(dir + "/" + name.replace(".png", ".webp"));
     }
   }

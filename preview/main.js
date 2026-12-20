@@ -11,6 +11,8 @@ import {
   ChevronRight,
   Flag,
   Rotate3d,
+  Layers,
+  Scan,
   Wrench,
   Pause,
   Coins,
@@ -45,6 +47,8 @@ const icons = {
   ChevronsRight,
   Flag,
   Rotate3d,
+  Layers,
+  Scan,
   Wrench,
   Pause,
   Coins,
@@ -220,6 +224,8 @@ function menu(tab = "home") {
           (m) =>
             '<button class="mode ' +
             (mode === m ? "selected" : "") +
+            '" aria-pressed="' +
+            (mode === m) +
             '" style="--img:url(/' +
             m +
             '-v1.png)" data-action="' +
@@ -259,11 +265,11 @@ function menu(tab = "home") {
             "</button>",
         )
         .join("") +
-      '</div><div class="row">Engine <em>' +
+      '</div><div class="specs"><div class="row">Engine <em>' +
       ((49 + build.speed + save.level) * 3.6).toFixed(0) +
       ' km/h</em></div><div class="row">Cannon <em>' +
       (build.damage + save.level * 2) +
-      " DMG</em></div>" +
+      " DMG</em></div></div>" +
       btn(
         "upgrade",
         save.level === 5 ? "Max level" : "Upgrade " + icon("coins") + cost(),
@@ -323,8 +329,10 @@ function menu(tab = "home") {
               " Site</a>"
             : btn("lan", icon("users") + " LAN"))
         : btn("rotate", icon("rotate-3d") + " Rotate") +
-          btn("kits", "Body kits") +
-          (garage ? btn("inspect", inspect ? "Reset" : "Inspect") : "")) +
+          btn("kits", icon("layers") + " Body kits") +
+          (garage
+            ? btn("inspect", icon("scan") + (inspect ? " Reset" : " Inspect"))
+            : "")) +
       "</div>",
   );
   if (!home && garage && (save.level >= 5 || save.coins < cost()))
@@ -510,7 +518,7 @@ screen.onclick = async (e) => {
   if (a === "inspect") {
     inspect = !inspect;
     const button = e.target.closest("button");
-    button.textContent = inspect ? "Reset" : "Inspect";
+    button.lastChild.textContent = inspect ? " Reset" : " Inspect";
     button.setAttribute("aria-pressed", String(inspect));
     return;
   }
