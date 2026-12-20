@@ -18,6 +18,7 @@
       aria-label="Havoc 3D vehicle and driving view"
     ></canvas>
     <main id="screen"><h1>STARTING ENGINES…</h1></main>
+    <button id="exitReplay" hidden>Replay · Back to results</button>
     <div id="hud" hidden>
       <div class="line">
         <div class="slab">
@@ -54,6 +55,8 @@
       <div id="threat" role="status" hidden>Missile lock</div>
       <div id="meters" class="slab">
         <span id="speed"></span>
+        <i id="rev" aria-hidden="true"></i>
+        <progress hidden id="timing" aria-label="Drift release timing" max="1" value="0"></progress>
         <div><b id="nitro"></b></div>
         <div><b id="health"></b></div>
       </div>

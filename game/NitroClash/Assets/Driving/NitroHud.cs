@@ -260,11 +260,13 @@ public sealed partial class NitroDrive
         if (timer > 0 && timer < ramUntil)
             Text(new Rect(384, 87, 192, 41), "TAKEDOWN", 29, gold);
         Text(new Rect(271, 424, 32, 42), speed < 0 ? "R" : gear.ToString(), 23, ice);
-        if (respawn <= 0 && (chain > 0 || boostStage > 0 || surge > 0 || inWake))
+        if (respawn <= 0 && (timer < awardUntil || chain > 0 || boostStage > 0 || surge > 0 || inWake))
         {
             Box(new Rect(20, 74, 148, 38), ink);
             Text(new Rect(20, 74, 148, 38),
-                 boostStage > 0         ? $"NITRO {boostStage}"
+                 timer < awardUntil     ? award
+                 : PerfectRelease && drift ? "RELEASE!"
+                 : boostStage > 0         ? $"NITRO {boostStage}"
                  : surge > 0            ? "DRIFT BOOST"
                  : inWake && chain <= 0 ? "SLIPSTREAM"
                                         : $"DRIFT  x{1+Mathf.FloorToInt(chain)}",

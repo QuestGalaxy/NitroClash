@@ -1,3 +1,4 @@
+import { createReplay } from "./replay.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -8,6 +9,8 @@ import {
   length,
   point,
   ramps,
+  jump,
+  steeringResponse,
   buildings,
   angle,
 } from "./sim.js";
@@ -313,4 +316,139 @@ test("resolution control ignores single spikes, steps down and recovers slowly",
   for (let i = 0; i < 160; i++) assert.equal(next(1 / 60), ratio);
   for (let i = 0; i < 1600; i++) ratio = next(1 / 60);
   assert.equal(ratio, 1.4);
+});
+
+test("high-speed steering softens small corrections but keeps opposite lock", () => {
+  assert.equal(steeringResponse(0.2, 10), 0.2);
+  assert.ok(steeringResponse(0.2, 68) < 0.17);
+  for (const s of [-1, 0, 1]) assert.equal(steeringResponse(s, 80), s);
+});
+test("the port ramp launches once per pass and grants clean landings only", () => {
+  for (const lap of [0, 1, 2])
+    for (const lane of [jump.lane, 1]) {
+      const g = testGrid(),
+        c = g.cars[0];
+      Object.assign(c, {
+        d: lap * length + jump.start - 1,
+        lane,
+        v: 47,
+        nitro: 20,
+      });
+      let high = 0,
+        bonuses = new Set();
+      for (let i = 0; i < 100; i++) {
+        tick(g);
+        high = Math.max(high, c.lift);
+        for (const e of g.events) if (e.type === "landing") bonuses.add(e.t);
+      }
+      assert.equal(high > 2, lane === jump.lane);
+      assert.equal(c.lift, 0);
+      assert.equal(bonuses.size, lane === jump.lane ? 1 : 0);
+      assert.equal(c.nitro >= 38, lane === jump.lane);
+    }
+});
+test("perfect release requires the timing window with no contact, brake or jam", () => {
+  for (const [chain, hit, brake, jam, win] of [
+    [0.8, 0, false, 0, true],
+    [0.6, 0, false, 0, false],
+    [1.3, 0, false, 0, false],
+    [0.89, 0.3, false, 0, false],
+    [1, 0, true, 0, false],
+    [1, 0, false, 0.3, false],
+  ]) {
+    const g = testGrid(),
+      c = g.cars[0];
+    Object.assign(c, { chain, hit, jam, drift: true, grace: 0.6, nitro: 25 });
+    tick(g, { 0: { brake } });
+    assert.equal(c.kick > 0.8, win);
+    assert.equal(c.nitro >= 34, win);
+    tick(g);
+    assert.equal(
+      g.events.filter((e) => e.type === "perfect").length,
+      win ? 1 : 0,
+    );
+  }
+});
+test("rotors heat on braking and cool when rolling", () => {
+  const g = testGrid(),
+    c = g.cars[0];
+  for (let i = 0; i < 23; i++) tick(g, { 0: { brake: true } });
+  assert.ok(c.heat > 0.5);
+  for (let i = 0; i < 90; i++) tick(g);
+  assert.equal(c.heat, 0);
+});
+
+test("wall takedown expires, respects shields and awards a single nitro bonus", () => {
+  for (const [until, shield, kill] of [
+    [0.5, 0, 1],
+    [0, 0, 0],
+    [0.5, 1, 0],
+  ]) {
+    const g = testGrid(2),
+      [attacker, victim] = g.cars;
+    Object.assign(attacker, { nitro: 20 });
+    Object.assign(victim, {
+      shield,
+      hp: 4,
+      lane: 9.29,
+      slide: 13,
+      pushedBy: 0,
+      pushUntil: until,
+    });
+    tick(g);
+    tick(g);
+    assert.equal(attacker.kills, kill);
+    assert.equal(attacker.nitro > 43, kill === 1);
+    assert.equal(g.events.filter((e) => e.type === "ram").length, kill);
+  }
+});
+test("Dust City blasts consume a drum only once", () => {
+  const g = create("dm");
+  g.cars.length = 1;
+  g.t = 1;
+  const rocket = { id: 0, x: -168, z: -9.4, h: 0, aim: -1, life: 0 };
+  g.ordnance.push({ ...rocket }, { ...rocket });
+  tick(g);
+  assert.equal(Object.keys(g.broken).length, 1);
+  assert.equal(g.events.filter((e) => e.type === "detonate").length, 3);
+});
+test("replay retains four seconds without mutating live game state", () => {
+  const g = testGrid(),
+    replay = createReplay();
+  for (let i = 0; i < 420; i++) {
+    tick(g);
+    replay.record(g);
+  }
+  assert.ok(replay.duration <= 4 && replay.duration > 3.9);
+  const first = replay.sample(0);
+  assert.ok(first.cars[0].d < g.cars[0].d);
+  first.cars[0].timers[0] = 999;
+  assert.notEqual(g.cars[0].timers[0], 999);
+  assert.equal(replay.sample(5), null);
+  replay.clear();
+  assert.equal(replay.sample(0), null);
+});
+
+test("nitro inherits pitch and jump height exactly once", async () => {
+  const { rig } = await import("./dynamics.js");
+  const { Group, Vector3 } = await import("three");
+  const g = testGrid(),
+    c = g.cars[0];
+  const body = new Group(),
+    jets = new Group(),
+    gun = new Group();
+  body.add(jets);
+  const move = rig(
+    body,
+    Array.from({ length: 4 }, () => new Group()),
+    gun,
+    jets,
+    { material: {} },
+  );
+  Object.assign(c, { lift: 2.7, vz: 5, boost: true, stage: 2 });
+  move(c, g, step, false, 0);
+  assert.ok(
+    jets.getWorldPosition(new Vector3()).distanceTo(body.position) < 0.001,
+  );
+  assert.equal(jets.rotation.z, 0);
 });

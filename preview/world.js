@@ -1,3 +1,4 @@
+import { weather, pavement } from "./surfaces.js";
 import { skyline } from "./district.js";
 import { roadside } from "./scenery.js";
 import { drumField, district } from "./district.js";
@@ -79,6 +80,11 @@ function asphalt(sand) {
     ctx.fillStyle = "#fff1dd";
     for (let y of [254, 509])
       for (let x of [0, 384]) ctx.fillRect(x, y, 153, 7);
+    for (let i = 0; i < 95; i++) {
+      const y = Math.random() * h;
+      ctx.fillStyle = "#180f2040";
+      ctx.fillRect(Math.random() * w, y, Math.random() * 84, Math.random() * 2);
+    }
     for (let i = 0; i < 8; i++) {
       ctx.beginPath();
       ctx.moveTo(0, i * 100);
@@ -235,7 +241,7 @@ export function landscape(race, assets, spatial = false) {
     road.setIndex(ix);
     road.computeVertexNormals();
     tar.repeat.set(1, 1);
-    mesh(
+    const surface = mesh(
       root,
       road,
       new T.MeshStandardMaterial({
@@ -247,6 +253,7 @@ export function landscape(race, assets, spatial = false) {
         color: 0x777e98,
       }),
     );
+    if (spatial) pavement(surface.material, length);
     const markings = asphalt(false);
     const stripes = mesh(
       root,
@@ -559,7 +566,7 @@ export function landscape(race, assets, spatial = false) {
     }
   }
   district(root, add, cube, texture, race);
-  roadside(add, cube, race);
+  roadside(add, cube, race, stone);
   for (const { instances, lit, geo } of batches.values()) {
     const m = new T.InstancedMesh(
       geo,
@@ -574,6 +581,7 @@ export function landscape(race, assets, spatial = false) {
       m.setMatrixAt(i, matrix);
       m.setColorAt(i, color);
     });
+    if (spatial && !lit && !m.material.map) weather(m.material, cliff);
     if (spatial) m.computeBoundingSphere();
     m.receiveShadow = m.castShadow = !lit;
     root.add(m);
@@ -752,7 +760,7 @@ export async function world(canvas) {
     );
     catcher.receiveShadow = true;
     catcher.rotation.x = -PI / 2;
-    catcher.visible = asset === hero;
+    catcher.visible = false;
     const tint = new Map();
     body.traverse((o) => {
       if (o.isMesh) {
@@ -845,6 +853,7 @@ export async function world(canvas) {
       fin(armor, 2.59, 0.59, k * 0.4, 0.19, 0.83, 0.113, plating, 0.39);
     return {
       node,
+      catcher,
       body,
       tint,
       wheels,
@@ -916,10 +925,36 @@ export async function world(canvas) {
   let savedW = 0,
     savedH = 0;
   const fog = new T.FogExp2(0xb86755, 0.005);
-  function render(g, id, rotation, colors, dt, reduce, kit, zoom = 0) {
-    if (mobile) {
+  function render(
+    g,
+    id,
+    rotation,
+    colors,
+    dt,
+    reduce,
+    kit,
+    zoom = 0,
+    profile = "Auto",
+    playback = null,
+  ) {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    const economy = profile === "Performance" && !!g;
+    if (mobile || profile !== "Auto" || renderer.getPixelRatio() !== maxRatio) {
+      const limit =
+        profile === "Ultra"
+          ? 2
+          : profile === "High"
+            ? 1.65
+            : profile === "Balanced"
+              ? 1.22
+              : 1;
       const ratio = g
-        ? adjust(dt)
+        ? profile === "Auto"
+          ? mobile
+            ? adjust(dt)
+            : maxRatio
+          : Math.min(devicePixelRatio, limit, Math.sqrt(2400000 / (w * h)))
         : Math.min(
             devicePixelRatio,
             2.25,
@@ -931,13 +966,13 @@ export async function world(canvas) {
       if (Math.abs(renderer.getPixelRatio() - ratio) > 0.001)
         renderer.setPixelRatio(ratio);
     }
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
+
     if (w !== savedW || h !== savedH) {
       savedW = w;
       savedH = h;
       renderer.setSize(w, h, false);
     }
+    renderer.shadowMap.enabled = !economy;
     const player = g?.cars[id];
     const gallery = !g;
     Object.assign(
@@ -959,19 +994,29 @@ export async function world(canvas) {
     const lap = g?.race ? ((player.d % length) + length) % length : 0;
     const shade = g?.race ? clamp(Math.min(lap - 146, 210 - lap) / 6, 0, 1) : 0;
     light.intensity = 2.55 - 2.11 * shade;
+    renderer.toneMappingExposure = gallery
+      ? 0.98
+      : g.race
+        ? 1.02 + shade * 0.23
+        : 0.95;
     rim.intensity += shade * 0.95;
     light.color.lerp(tunnelTint, shade * 0.39);
     light.target.position.set(px, 0, pz);
     light.position.set(px + 34, 54, pz + 34);
     trail.intensity = player?.boost ? 5 + player.stage * 2 : 6 * shade;
     if (player)
-      trail.position.set(px - 3 * cos(player.h), 1, pz - 3 * sin(player.h));
+      trail.position.set(
+        px - 3 * cos(player.h),
+        1 + player.lift,
+        pz - 3 * sin(player.h),
+      );
     if (g && !reduce) magma.offset.y = g.t * 0.46;
     cam.aspect = w / h;
     cam.clearViewOffset();
     panorama.value = g && !g.race ? assets.noon : skyTex;
     scene.fog = g ? fog : null;
-    fog.density = g?.race ? 0.0062 : 0.0053;
+    fog.density = g?.race ? 0.0078 : 0.0064;
+
     sky.visible = !!g;
     landscapes[0].visible = !!g?.race;
     landscapes[1].visible = !!g && !g.race;
@@ -1003,10 +1048,12 @@ export async function world(canvas) {
         h,
       );
     } else {
+      const speedRatio = clamp(player.v / 70, 0, 1);
       const heading = g.race
         ? angle(
             player.h +
-              angle(point(player.d + 7 + player.v * 0.11).h - player.h) * 0.68,
+              angle(point(player.d + 6 + player.v * 0.19).h - player.h) *
+                (player.drift ? 0.81 : 0.7),
           )
         : player.h;
       smoothHeading =
@@ -1028,10 +1075,18 @@ export async function world(canvas) {
       const r = cam.aspect < 1 ? 13 : 8.38 + Math.max(0, cam.fov - 60) * 0.094;
       const swing = reduce
         ? 0
-        : clamp(player.slide * (g.race ? 0.046 : 1.7), -0.92, 0.92);
+        : clamp(
+            player.slide * (g.race ? (player.drift ? 0.086 : 0.051) : 1.7),
+            -1.34,
+            1.34,
+          );
       cam.position.set(
         player.x - cos(smoothHeading) * r + sin(smoothHeading) * swing,
-        3.87 + player.lift * 0.66 + (reduce ? 0 : player.hit * 0.52),
+        3.84 +
+          player.lift * 0.7 +
+          (reduce
+            ? 0
+            : player.hit * 0.52 - 0.42 * speedRatio + 0.24 * player.longLoad),
         player.z - sin(smoothHeading) * r - cos(smoothHeading) * swing,
       );
       if (!g.race)
@@ -1045,11 +1100,14 @@ export async function world(canvas) {
         }
       cam.lookAt(
         player.x + cos(smoothHeading) * 9,
-        0.12,
+        0.12 + player.lift * 0.38,
         player.z + sin(smoothHeading) * 9,
       );
       if (!reduce) {
-        cam.rotateZ(player.steer * 0.017 + player.hit * 0.027 * sin(g.t * 76));
+        cam.rotateZ(
+          player.steer * (player.drift ? 0.039 : 0.017) +
+            player.hit * 0.027 * sin(g.t * 76),
+        );
         cam.translateX(player.hit * 0.23 * sin(g.t * 91));
       }
       if (!reduce && g.t < 0) {
@@ -1068,16 +1126,27 @@ export async function world(canvas) {
         );
         cam.fov = 49 + 5 * u;
       }
+      if (playback !== null && !reduce && g.race) {
+        // Chase from the inside of the track and keep the lens off the barriers.
+        const side = player.lane > 0 ? -1 : 1;
+        cam.translateX(side * (1.8 + 1.1 * Math.sin(playback * Math.PI)));
+        cam.position.y += 1.24 * playback;
+        cam.lookAt(
+          player.x + cos(smoothHeading) * 3,
+          player.lift + 1,
+          player.z + sin(smoothHeading) * 3,
+        );
+      }
       sky.position.copy(cam.position);
       sky.material.map = g.race ? skyTex : assets.noon;
       sky.position.y = cam.position.y + (g.race ? -68 : 162);
-      fog.color.setHex(g.race ? 0xb86755 : 0xffd0a0);
-      rim.color.setHex(g.race ? 0xff8440 : 0xffdfb4);
+      fog.color.setHex(g.race ? 0xd76d43 : 0xf6bc85);
+      rim.color.setHex(g.race ? 0xff9946 : 0xffdfb4);
     }
     cam.updateProjectionMatrix();
     tire(g, player, cam, reduce);
-    combat(g, cam, reduce, player);
-    debris(g, reduce);
+    combat(g, cam, reduce || economy, player);
+    debris(g, reduce || economy);
     barrels(g, reduce);
     for (const [i, a] of cars.entries()) {
       const n = i < 2 ? id : i - 2 >= id ? i - 1 : i - 2;
@@ -1090,6 +1159,15 @@ export async function world(canvas) {
           (!c.finished || c === player) &&
           Math.hypot(c.x - player.x, c.z - player.z) < 220;
       if (!a.node.visible) continue;
+      a.catcher.visible = gallery;
+      const rotor = a.tint.get("Rotor");
+      if (rotor) {
+        rotor.emissive.setHex(0xff3105);
+        rotor.emissiveIntensity = 2.4 * (c?.heat ?? 0) ** 2;
+      }
+      const lamps = a.tint.get("Tail");
+      if (lamps)
+        lamps.emissiveIntensity = 1.45 + Math.max(0, -(c?.longLoad ?? 0)) * 8;
       paintCar(i, colors[n]);
       a.armor.visible = (c?.kit ?? kit) === 1;
       a.aero.visible = (c?.kit ?? kit) === 2;
@@ -1165,8 +1243,9 @@ export async function world(canvas) {
     }
     for (const [i, m] of flashes.entries()) {
       const e = g?.events[i];
-      m.visible = !!e;
-      if (!e) continue;
+      m.visible =
+        !!e && !["perfect", "landing", "kill", "ram"].includes(e.type);
+      if (!m.visible) continue;
       const age = g.t - e.t;
       m.children[0].visible = e.type !== "emp";
       m.material.color.setHex(e.type === "emp" ? 0x19f3ff : 0xffb322);

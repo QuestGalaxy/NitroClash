@@ -156,6 +156,7 @@ public sealed partial class NitroDrive : MonoBehaviour
         public Transform root;
         public float line, pace, sideSpeed, reserve;
         public bool push;
+        public Flight jump;
         public float progress, hp = 100, sleep, cool;
         public int kills, target;
         public float think, guard;
@@ -358,6 +359,7 @@ public sealed partial class NitroDrive : MonoBehaviour
             b.pace = b.sideSpeed = 0;
             b.reserve = 73;
             b.push = false;
+            b.jump = default;
             b.hp = 100;
             b.sleep = 0;
             b.kills = 0;
@@ -574,7 +576,15 @@ public sealed partial class NitroDrive : MonoBehaviour
                                                        : 18));
         longLoad = Mathf.Lerp(longLoad, (speed - before) / dt * .009f, dt * 9);
         Debris(dt);
-        steer = Mathf.Lerp(steer, input, dt * 10);
+        float assist = .38f * Mathf.Clamp01((Mathf.Abs(speed) - 20) / 46) * (1 - Mathf.Abs(input));
+        steer = Mathf.Lerp(steer, input * (1 - assist), 1 - Mathf.Exp(-dt * (steer * input < 0 ? 16 : 11)));
+        brakeHeat = Mathf.Clamp01(brakeHeat + dt * ((brake || drift) && speed > 12 && height < .15f
+            ? (brake ? 1.45f : .84f) : -.46f));
+        if (palette.TryGetValue("Rotor", out var disc))
+        {
+            disc.EnableKeyword("_EMISSION");
+            disc.SetColor("_EmissionColor", new Color(1, .075f, .01f) * (2.4f * brakeHeat * brakeHeat));
+        }
         impact = Mathf.MoveTowards(impact, 0, dt * 3);
         if (race)
         {
@@ -646,7 +656,7 @@ public sealed partial class NitroDrive : MonoBehaviour
     {
         var f = race ? Heading(distance) : Quaternion.Euler(0, heading, 0) * Vector3.forward;
         car.position = race ? Sample(distance) + Vector3.Cross(Vector3.up, f) * lane : position + Vector3.up * height;
-        car.position += Vector3.up * bounce;
+        car.position += Vector3.up * (bounce + (race ? height : 0));
         car.rotation = Quaternion.LookRotation(f) *
                        Quaternion.Euler(pitch - vertical * .85f, race ? roadYaw * Mathf.Rad2Deg : 0, bank);
     }
@@ -663,7 +673,7 @@ public sealed partial class NitroDrive : MonoBehaviour
         aura.localPosition = new Vector3(0, .059f - height, 0);
         aura.localScale = new Vector3(4.34f, 7.25f, 1);
         var dir = race ? Vector3.Slerp(Quaternion.AngleAxis(roadYaw * Mathf.Rad2Deg, Vector3.up) * Heading(distance),
-                                       Heading(distance + 7 + speed * .11f), .68f)
+                                       Heading(distance + 6 + speed * .19f), drift ? .81f : .7f)
                        : Quaternion.Euler(0, heading, 0) * Vector3.forward;
         if (follow == Vector3.zero)
             follow = dir;
@@ -674,7 +684,7 @@ public sealed partial class NitroDrive : MonoBehaviour
                   Vector3.Cross(Vector3.up, dir) *
                       (Mathf.Clamp(slide * .049f, -1, 1) + impact * .16f * Mathf.Sin(timer * 95)) -
                   dir * (8.5f + Mathf.Max(0, chase.fieldOfView - 60) * .094f) +
-                  Vector3.up * (3.98f - bounce + impact * .13f * Mathf.Cos(timer * 78) - height * .34f);
+                  Vector3.up * (3.84f - .42f * Mathf.Clamp01(speed / 70) - bounce + impact * .13f * Mathf.Cos(timer * 78) - height * .34f);
         if (!race && Blocked(pos))
             pos = Vector3.Lerp(pos, car.position + Vector3.up * 7, .63f);
         chase.transform.position = pos;

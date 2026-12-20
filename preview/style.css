@@ -1213,3 +1213,101 @@ button.gold,
     padding-block: 0.24em;
   }
 }
+
+/* RPM is independent of remaining boost and armour. */
+#meters {
+  border: 1px solid #ffe1af75;
+  border-top: 3px solid #080913;
+  background: linear-gradient(110deg, #282834f5, #0b0d16f7);
+  box-shadow: 0 5px 15px #09060a73;
+  min-width: 154px;
+}
+#speed {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#meters b,
+#rev {
+  transform-origin: left;
+}
+#rev {
+  position: absolute;
+  inset: -3px 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, #ff8732, #ffe838);
+}
+#rev.limit {
+  background: #ff5339;
+}
+#timing {
+  position: absolute;
+  bottom: 102%;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  appearance: none;
+  background: #161321;
+  accent-color: var(--y);
+}
+#timing::-webkit-progress-bar {
+  background: #161321;
+}
+#timing::-webkit-progress-value {
+  background: var(--y);
+}
+#timing::-moz-progress-bar {
+  background: var(--y);
+}
+#hud.drifting #meters.release::after {
+  color: #55fbff;
+  background: #0e1625ed;
+  padding: 0.13em 0.46em;
+}
+#meters.release #timing::-webkit-progress-value {
+  background: #55fbff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #rev,
+  #meters b {
+    transition: transform 70ms linear;
+  }
+}
+#screen.watching,
+#exitReplay[hidden] {
+  display: none;
+}
+#exitReplay {
+  position: absolute;
+  top: max(4vh, env(safe-area-inset-top));
+  right: var(--safe);
+  color: var(--y);
+  font-size: clamp(16px, 2vw, 24px);
+  border-left: 4px solid var(--y);
+}
+@media (max-aspect-ratio: 114/100) {
+  #meters {
+    width: clamp(172px, 56vw, 340px);
+    font-size: clamp(14px, 4.6vw, 25px);
+  }
+}
+
+/* Mirror controls without flipping icons or the steering axis. */
+#hud.mirrored #steering {
+  left: auto;
+  right: max(4.3vw, env(safe-area-inset-right));
+}
+#hud.mirrored :is(.drive.right, #weapon) {
+  right: auto;
+  left: var(--safe);
+}
+#hud.mirrored .drive.right {
+  flex-direction: row-reverse;
+}
+@media (max-aspect-ratio: 114/100) {
+  #hud.mirrored #steering {
+    right: var(--safe);
+  }
+}
+#threat {
+  font-size: clamp(13px, 2.4vw, 22px);
+}

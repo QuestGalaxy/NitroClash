@@ -34,6 +34,38 @@ export function point(d, l = 0) {
     h,
   };
 }
+// Shared by the collision model and the runway mesh. Other lanes stay flat.
+export const jump = { start: 282, span: 12, lane: -5, halfWidth: 3, rise: 1.8 };
+export const driftWindow = [0.78, 1.12];
+export function steeringResponse(input, speed) {
+  const v = clamp((Math.abs(speed) - 20) / 46, 0, 1);
+  return input * (1 - 0.38 * v * (1 - Math.abs(input)));
+}
+function fly(c, g, dt) {
+  const u = ((c.d % length) - jump.start) / jump.span;
+  const onRamp =
+    u >= 0 && u < 1 && Math.abs(c.lane - jump.lane) <= jump.halfWidth;
+  if (onRamp && (c.onRamp || (u < 0.15 && !c.lift))) {
+    c.onRamp = true;
+    c.lift = u * jump.rise;
+    c.vz = Math.max(0, (c.v * jump.rise) / jump.span);
+    return;
+  }
+  if (c.onRamp && u >= 1 && c.v > 22) c.launched = true;
+  c.onRamp = false;
+  if (!c.lift && !c.vz) return;
+  c.vz -= 24 * dt;
+  c.lift = Math.max(0, c.lift + dt * c.vz);
+  if (c.hit) c.launched = false;
+  if (!c.lift) {
+    if (c.launched && !c.hit && Math.abs(c.slide) < 5 && !c.jam) {
+      c.nitro = Math.min(100, c.nitro + 18);
+      event(g, c, "landing");
+    } else if (c.vz < -7) event(g, c, "impact");
+    c.vz = 0;
+    c.launched = false;
+  }
+}
 export const ramps = [
   [-40, -25],
   [45, 25],
@@ -115,6 +147,11 @@ function spawn(c, race) {
       dent: 0,
       aim: -1,
       slow: 0,
+      pushedBy: -1,
+      pushUntil: 0,
+      onRamp: false,
+      launched: false,
+      heat: 0,
       lift: 0,
       vz: 0,
     },
@@ -204,6 +241,14 @@ function bot(g, c) {
       let value =
         Math.abs(line - c.lane) * 0.62 +
         Math.abs(line - clamp(turn * 12, -5, 5) - ((c.id % 3) - 1) * 1.6);
+      const approach = jump.start - (c.d % length);
+      if (
+        approach > -jump.span &&
+        approach < 55 &&
+        c.id % 3 === 1 &&
+        c.nitro < 85
+      )
+        value += Math.abs(line - jump.lane) * 2.3;
       for (const o of g.cars) {
         const gap = o.d - c.d;
         if (o === c || o.finished || o.dead || gap < -4 || gap > 28) continue;
@@ -242,7 +287,22 @@ function bot(g, c) {
     };
   } else {
     const enemy = g.cars[target(g, c, 4, 500)];
-    let h = enemy ? atan2(enemy.z - c.z, enemy.x - c.x) : atan2(-c.z, -c.x);
+    let repair;
+    if (c.hp < c.maxHp * 0.42) {
+      let best = 80;
+      for (const p of g.drops) {
+        const d = hypot(p.x - c.x, p.z - c.z);
+        if (p.type === "repair" && !p.wait && d < best && lineOfSight(c, p)) {
+          repair = p;
+          best = d;
+        }
+      }
+    }
+    let h = repair
+      ? atan2(repair.z - c.z, repair.x - c.x)
+      : enemy
+        ? atan2(enemy.z - c.z, enemy.x - c.x)
+        : atan2(-c.z, -c.x);
     if (blocked(c.x + cos(c.h) * 10, c.z + sin(c.h) * 10)) h = c.h + 1.8;
     steer = clamp(angle(h - c.h) * 2, -1, 1);
   }
@@ -272,6 +332,8 @@ function damage(g, c, o, amount) {
   o.slow = 0.28;
   if (!o.hp) {
     c.kills++;
+    c.nitro = Math.min(100, c.nitro + 24);
+    event(g, c, "kill", o);
     o.dead = 1.8;
     event(g, o, "blast");
   }
@@ -353,7 +415,12 @@ function tactics(g, c) {
 
 function move(g, c, input, dt) {
   const { steer = 0, brake, boost, drift } = input;
-  c.steer += (clamp(steer, -1, 1) - c.steer) * dt * 10;
+  const cmd = clamp(steer, -1, 1);
+  const response = c.bot ? cmd : steeringResponse(cmd, c.v);
+  const rate = c.steer * cmd < 0 ? 16 : 11;
+  c.steer += (response - c.steer) * (1 - Math.exp(-dt * rate));
+  const braking = (brake || drift) && c.v > 12 && c.lift < 0.15;
+  c.heat = clamp(c.heat + dt * (braking ? (brake ? 1.45 : 0.84) : -0.46), 0, 1);
   suspension(c, g.race, dt);
   c.boost = !c.jam && !!boost && c.nitro > 0 && !brake;
   c.kick = Math.max(0, c.kick - dt);
@@ -367,6 +434,11 @@ function move(g, c, input, dt) {
     c.grace > 0.3
   ) {
     c.kick = 0.42 + 0.15 * Math.min(c.chain, 2);
+    if (c.chain >= driftWindow[0] && c.chain <= driftWindow[1]) {
+      c.kick += 0.31;
+      c.nitro = Math.min(100, c.nitro + 9);
+      event(g, c, "perfect");
+    }
     c.chain = c.grace = 0;
   }
   if (brake || c.hit || c.jam) c.kick = 0;
@@ -447,7 +519,10 @@ function move(g, c, input, dt) {
     c.yaw = clamp(
       c.yaw +
         dt *
-          (c.steer * Math.min(1.64, c.v * 0.095) * (c.drift ? 1.48 : 1) -
+          (c.steer *
+            (c.lift > 0.25 ? 0.42 : 1) *
+            Math.min(1.64, c.v * 0.095) *
+            (c.drift ? 1.48 : 1) -
             4.9 * c.yaw -
             curve * c.v * 0.66),
       -0.65,
@@ -459,6 +534,16 @@ function move(g, c, input, dt) {
       (1 - Math.exp(-dt * grip));
     c.lane += c.slide * dt;
     if (Math.abs(c.lane) > 9.35) {
+      if (c.pushUntil > g.t && c.pushedBy !== c.id && Math.abs(c.slide) > 5) {
+        const attacker = g.cars[c.pushedBy];
+        if (attacker && !attacker.dead) {
+          damage(g, attacker, c, Math.min(58, Math.abs(c.slide) * 3.6));
+          event(g, c, "impact");
+          if (c.dead) event(g, attacker, "ram", c);
+        }
+      }
+      c.pushedBy = -1;
+      c.pushUntil = 0;
       c.lane = Math.sign(c.lane) * 9.3;
       c.slide *= -0.23;
       c.yaw = -Math.sign(c.lane) * 0.09;
@@ -474,6 +559,7 @@ function move(g, c, input, dt) {
       clamp(1 - curve * c.lane, 0.8, 1.2);
     Object.assign(c, point(c.d, c.lane));
     c.h = angle(c.h + c.yaw);
+    fly(c, g, dt);
     if (c.d >= 3 * length) c.finished = g.t;
   } else {
     const yaw =
@@ -527,6 +613,8 @@ export function tick(g, inputs = {}, dt = step) {
       c[k] = Math.max(0, c[k] - dt);
     for (let i = 0; i < 4; i++) c.timers[i] = Math.max(0, c.timers[i] - dt);
     if (c.dead) {
+      c.launched = c.onRamp = false;
+      c.lift = c.vz = c.heat = 0;
       c.yaw = c.slide = c.kick = c.stage = c.boostTime = 0;
       c.boost = c.drift = c.draft = false;
       c.chain = c.grace = 0;
@@ -610,6 +698,10 @@ export function tick(g, inputs = {}, dt = step) {
           const dv = ((a === o ? -1 : 1) * impulse) / mass(a);
           a.v = Math.max(g.race ? 4 : -10, a.v * 0.987 + dv * projection(a));
           const lateral = dv * (nz * cos(a.h) - nx * sin(a.h));
+          if (g.race && Math.abs(lateral) > 3 && !a.shield) {
+            a.pushedBy = a === c ? o.id : c.id;
+            a.pushUntil = g.t + 0.55;
+          }
           if (g.race) a.slide = clamp(a.slide + lateral, -18, 18);
           else a.slide = clamp(a.slide + lateral * 0.024, -0.78, 0.78);
           a.dent = Math.min(1, a.dent + Math.abs(dv) * 0.018);
@@ -721,9 +813,45 @@ function advanceOrdnance(g, dt) {
     )
       return true;
     event(g, p, "detonate");
+    if (!g.race)
+      for (const [index, drum] of drums.entries()) {
+        if (
+          g.broken[index] !== undefined ||
+          hypot(p.x - drum.x, p.z - drum.z) > 7 ||
+          !lineOfSight(p, drum)
+        )
+          continue;
+        g.broken[index] = g.t;
+        event(g, { ...drum, id: owner.id }, "detonate");
+        for (const target of g.cars) {
+          if (target === owner || target.dead || target.finished) continue;
+          const radius = hypot(
+            target.x - drum.x,
+            target.z - drum.z,
+            target.lift,
+          );
+          if (radius < 7 && lineOfSight(drum, target))
+            damage(g, owner, target, (7 - radius) * (owner.bot ? 3 : 6));
+        }
+      }
     for (const o of g.cars) {
       const d = hypot(o.x - p.x, o.z - p.z, o.lift);
-      if (o !== owner && d < 9 && (g.race || lineOfSight(p, o)))
+      if (
+        o !== owner &&
+        !o.shield &&
+        !o.dead &&
+        !o.finished &&
+        d < 9 &&
+        (g.race || lineOfSight(p, o))
+      ) {
+        const force = (1 - d / 9) * (owner.bot ? 7 : 13);
+        const side =
+          ((o.z - p.z) * cos(o.h) - (o.x - p.x) * sin(o.h)) / Math.max(0.5, d);
+        o.slide = g.race
+          ? clamp(o.slide + force * side, -18, 18)
+          : clamp(o.slide + 0.028 * force * side, -0.78, 0.78);
+        o.v *= 1 - force * 0.012;
+
         damage(
           g,
           owner,
@@ -732,6 +860,7 @@ function advanceOrdnance(g, dt) {
             (p.mine ? 87 : 74) *
             clamp((9 - d) / 5, 0, 1),
         );
+      }
     }
     return false;
   });

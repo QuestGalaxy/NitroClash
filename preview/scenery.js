@@ -1,7 +1,7 @@
-import { point, length } from "./sim.js";
+import { point, length, jump } from "./sim.js";
 
 // Use the same instanced boxes in WebGL and in the Unity stage bake.
-export function roadside(add, cube, race) {
+export function roadside(add, cube, race, rock) {
   if (race) {
     // Outside kerbs follow the actual bend. Leave the inner shoulder open on straights.
     function detail(
@@ -18,6 +18,98 @@ export function roadside(add, cube, race) {
       const { x, z, h } = point(d, lane);
       add(x, y, z, w, height, depth, color, h, cube, lit, tilt);
     }
+    // Port-side jump. Follow the centre line in short sections so the lip
+    // stays aligned with the physics even on the curved approach.
+    const slope = jump.rise / jump.span;
+    for (let k = 0; k < jump.span; k++) {
+      const d = jump.start + k + 0.5,
+        y = slope * (k + 0.5);
+      detail(
+        d,
+        jump.lane,
+        y - 0.1,
+        1.07,
+        0.2,
+        2 * jump.halfWidth,
+        "#273343",
+        false,
+        Math.atan(slope),
+      );
+      for (const side of [-1, 1]) {
+        detail(
+          d,
+          jump.lane + side * 2.86,
+          y + 0.022,
+          1.06,
+          0.04,
+          0.22,
+          "#35faff",
+          true,
+          Math.atan(slope),
+        );
+        detail(d, jump.lane + side * 2.88, y * 0.5, 1.03, y, 0.13, "#302739");
+      }
+    }
+    for (const offset of [-12, -8, -4, 2, 5, 8])
+      for (let i = 0; i < 10; i++)
+        for (const side of [-1, 1]) {
+          const s = offset - i * 0.12;
+          detail(
+            jump.start + s,
+            jump.lane + side * i * 0.19,
+            Math.max(0, s * slope) + 0.046,
+            0.57,
+            0.035,
+            0.24,
+            "#76faff",
+            true,
+            offset > 0 ? Math.atan(slope) : 0,
+          );
+        }
+    // Closed ribbed service duct with recessed amber lamps and cool service rails.
+    for (let d = 151; d < 204; d += 4)
+      for (const side of [-1, 1]) {
+        const edge = side * 11.42;
+        for (const y of [2.2, 2.52, 7.4, 9.1])
+          detail(d, edge, y, 4.64, 0.18, 0.24, "#99867a");
+        detail(d, edge, 2.35, 4.54, 0.08, 0.32, "#53def5", true);
+        detail(d, edge, 5.1, 0.45, 9.9, 0.53, "#443749");
+        detail(d, side * 8.7, 10.96, 4.6, 0.35, 1.26, "#564450");
+        for (let i = 0; i < 6; i++)
+          detail(
+            d,
+            side * (11.22 - 0.43 * i),
+            7.85 + 0.51 * i,
+            0.47,
+            0.81,
+            0.72,
+            "#604c49",
+          );
+        detail(d, side * 8.7, 10.72, 2, 0.09, 0.54, "#ffda8a", true);
+      }
+    // Roadside cut, with offset strata instead of uniform vertical cylinders.
+    for (let d = 68; d < 142; d += 9)
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 6; i++) {
+          const n = Math.sin(d * 0.38 + i * 12 + side);
+          const p = point(d + n, side * (20 + i * 0.8 + n));
+          add(
+            p.x,
+            i * 3.1 + n,
+            p.z,
+            8 + n,
+            3 + n * 0.8,
+            5 + n,
+            ["#452e36", "#56383a", "#865046", "#64343a", "#995140", "#cc7650"][
+              i
+            ],
+            p.h + n * 0.19,
+            rock,
+            false,
+            n * 0.17,
+          );
+        }
+      }
     for (let i = 0; i < 600; i++) {
       const d = (i * length) / 600,
         turn = Math.sin(point(d + 15).h - point(d - 5).h);
@@ -83,10 +175,17 @@ export function roadside(add, cube, race) {
             (i * 7 + row * 3 + d + 25) % 5
           ];
           const h = 0.79 + 0.21 * Math.sin(i * 11 + d * 5 + row * 3);
-          detail(d + i - 4.5, l, y + 0.56 + h / 2, 0.57, h, 0.39, tint);
-          detail(d + i - 4.5, l, y + 0.69 + h, 0.31, 0.31, 0.33, "#241a28");
+          detail(d + i - 4.5, l, y + 0.56 + h / 2, 0.42, h, 0.29, tint);
+          detail(d + i - 4.5, l, y + 0.69 + h, 0.245, 0.265, 0.245, "#241a28");
         }
       }
+    }
+    for (let d = -25; d < 65; d += 5) {
+      detail(d, -12.54, 5.35, 0.09, 7, 0.11, "#746567");
+      for (const y of [2.38, 2.68, 7.98])
+        detail(d, -12.54, y, 5.18, 0.066, 0.087, "#ae9482");
+      detail(d, -13.3, 8.36, 3.36, 0.18, 0.38, "#fff4d2", true);
+      detail(d, -13, 7.61, 3.9, 0.19, 0.21, "#86706a", false, 0.48);
     }
     // Foundry crossing. Bright pipe collars mark the approach to each overhead span.
     for (const d of [368, 395, 784]) {
@@ -139,6 +238,25 @@ export function roadside(add, cube, race) {
     }
     return;
   }
+  // Sun screens sit inside existing solid blocks.
+  for (let x = -150; x <= 150; x += 50)
+    for (const z of [-50, 50])
+      if (x) {
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 9; i++)
+            add(
+              x - 8 + i * 2,
+              3.6,
+              z + side * 10.85,
+              2.01,
+              0.18,
+              1.35,
+              i % 2 ? "#e4cea7" : "#ac3e24",
+            );
+          for (const dx of [-8, 8])
+            add(x + dx, 1.8, z + side * 10.85, 0.09, 3.6, 0.09, "#574139");
+        }
+      }
   // Sagging distribution lines. Keep the pole bases inside the building footprints.
   for (const side of [-1, 1]) {
     const z = side * 14;

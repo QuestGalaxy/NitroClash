@@ -5,11 +5,51 @@ public sealed partial class NitroDrive
     float roadYaw, surge, boostSeconds, gearChange;
     bool inWake, wasDrifting;
     int boostStage, gear;
+    float brakeHeat, awardUntil;
+    string award;
+    bool PerfectRelease => chain >= .78f && chain <= 1.12f;
+    void SkillBonus(float amount, string label)
+    {
+        fuel = Mathf.Min(100, fuel + amount);
+        award = label;
+        awardUntil = timer + .84f;
+    }
+    // Mirrors the left-hand ramp baked into SkullPass by preview/scenery.js.
+    struct Flight
+    {
+        public bool ramp, launched;
+        public float y, vy;
+        public bool Step(float dt, float d, float lateral, float pace, float slip, bool hit)
+        {
+            float run = d - 282;
+            if (run >= 0 && run < 12 && Mathf.Abs(lateral + 5) <= 3 && (ramp || (run < 1.8f && y == 0)))
+            {
+                ramp = true;
+                y = run * .15f;
+                vy = pace * .15f;
+                return false;
+            }
+            if (ramp && run >= 12 && pace > 22) launched = true;
+            ramp = false;
+            if (hit) launched = false;
+            vy -= 24 * dt;
+            y = Mathf.Max(0, y + dt * vy);
+            if (y > 0) return false;
+            bool clean = launched && Mathf.Abs(slip) < 5;
+            launched = false;
+            vy = 0;
+            return clean;
+        }
+    }
+    Flight raceFlight;
     void ResetRacing()
     {
         roadYaw = surge = boostSeconds = gearChange = boostStage = 0;
         inWake = wasDrifting = false;
         gear = 1;
+        raceFlight = default;
+        brakeHeat = vertical = height = 0;
+        awardUntil = -1;
     }
 
     void Transmission(float dt, bool boost)
@@ -18,6 +58,11 @@ public sealed partial class NitroDrive
         if (wasDrifting && !drift && chain >= .42f && grace > .3f)
         {
             surge = .42f + .15f * Mathf.Min(chain, 2);
+            if (PerfectRelease && !brake && impact <= 0)
+            {
+                SkillBonus(9, "PERFECT +9");
+                surge += .31f;
+            }
             chain = grace = 0;
         }
         if (brake || impact > 0)
@@ -57,7 +102,7 @@ public sealed partial class NitroDrive
     void DriveCircuit(float dt)
     {
         float curve = Turn(distance, 9) / 9;
-        roadYaw = Mathf.Clamp(roadYaw + dt * (steer * Mathf.Min(1.64f, speed * .095f) * (drift ? 1.48f : 1) -
+        roadYaw = Mathf.Clamp(roadYaw + dt * (steer * (height > .25f ? .42f : 1) * Mathf.Min(1.64f, speed * .095f) * (drift ? 1.48f : 1) -
                                               4.9f * roadYaw - curve * speed * .66f),
                               -.65f, .65f);
         float grip = (drift ? 3.7f : 10) * tyreGrip;
@@ -76,6 +121,10 @@ public sealed partial class NitroDrive
         }
         distance +=
             dt * Mathf.Sqrt(Mathf.Max(0, speed * speed - slide * slide)) / Mathf.Clamp(1 - curve * lane, .8f, 1.2f);
+        if (raceFlight.Step(dt, Mathf.Repeat(distance, path.length), lane, speed, slide, impact > 0))
+            SkillBonus(18, "LANDING +18");
+        height = raceFlight.y;
+        vertical = raceFlight.vy;
     }
 
     static float Occupancy(float gap, float delta, float offset)
@@ -116,7 +165,8 @@ public sealed partial class NitroDrive
         b.progress += dt * Mathf.Sqrt(Mathf.Max(0, b.pace * b.pace - b.sideSpeed * b.sideSpeed)) /
                       Mathf.Clamp(1 - Turn(b.progress, 9) / 9 * b.line, .8f, 1.2f);
         var h = Heading(b.progress);
-        b.root.position = Sample(b.progress) + Vector3.Cross(Vector3.up, h) * b.line;
+        b.jump.Step(dt, Mathf.Repeat(b.progress, path.length), b.line, b.pace, b.sideSpeed, false);
+        b.root.position = Sample(b.progress) + Vector3.Cross(Vector3.up, h) * b.line + Vector3.up * b.jump.y;
         b.root.rotation =
             Quaternion.LookRotation(h) *
             Quaternion.Euler(0, Mathf.Atan2(b.sideSpeed, Mathf.Max(10, b.pace)) * Mathf.Rad2Deg, -b.sideSpeed * .22f);

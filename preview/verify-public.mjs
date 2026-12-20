@@ -105,6 +105,22 @@ try {
       document.querySelector("#weapon").textContent.includes("ROCKET"),
     );
     await p.locator("#pause").click();
+    await p.locator("[data-action=hand]").click();
+    await p.locator("[data-action=graphics]").click();
+    await p.locator("[data-action=resume]").click();
+    await p.waitForTimeout(380);
+    const stick = await p.locator("#steering").boundingBox();
+    const buttons = await p.locator(".drive.right").boundingBox();
+    assert.ok(
+      stick.x > buttons.x + buttons.width,
+      "Mirrored touch controls must stay separate",
+    );
+    await p.locator("#pause").click();
+    assert.match(
+      await p.locator("[data-action=graphics]").textContent(),
+      /Ultra/,
+    );
+    await p.locator("[data-action=hand]").click();
     await p.locator("[data-action=home]").click();
     assert.deepEqual(errors, []);
     console.log("PASS", width, height, mode);

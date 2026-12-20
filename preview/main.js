@@ -1,3 +1,4 @@
+import { createReplay } from "./replay.js";
 import { soundtrack } from "./sound.js";
 let scoreAudio,
   inspect = false,
@@ -30,6 +31,8 @@ import {
 import { world } from "./world.js";
 import {
   builds,
+  driftWindow,
+  jump,
   tick,
   step,
   create,
@@ -94,6 +97,9 @@ const save = { kit: 0, coins: 0, xp: 0, level: 0, paint: 0, owned: [0, 1, 2] };
 try {
   Object.assign(save, JSON.parse(localStorage.getItem("nc.preview1")) || {});
 } catch {}
+const profiles = ["Auto", "Ultra", "High", "Balanced", "Performance"];
+if (!profiles.includes(save.graphics)) save.graphics = "Auto";
+hud.classList.toggle("mirrored", save.rightStick === true);
 function store() {
   try {
     localStorage.setItem("nc.preview1", JSON.stringify(save));
@@ -250,7 +256,7 @@ function menu(tab = "home") {
       build.name +
       '</h2><span class="badge">LV ' +
       (save.level + 1) +
-      '</span></div><small>MK III &nbsp; / &nbsp; Drag to rotate</small><div class="swatches">' +
+      '</span></div><small>MK IV &nbsp; / &nbsp; Drag to rotate</small><div class="swatches">' +
       save.owned
         .map(
           (i) =>
@@ -350,7 +356,11 @@ function disconnect() {
   online = false;
   if (s) s.close();
 }
+const replay = createReplay();
+let replayStart = null;
 function home() {
+  replay.clear();
+  replayStart = null;
   disconnect();
   playing = paused = false;
   id = 0;
@@ -360,6 +370,8 @@ function home() {
   menu();
 }
 function play() {
+  replay.clear();
+  replayStart = null;
   audioOn();
   if (!online) {
     id = 0;
@@ -390,6 +402,8 @@ function pause() {
         : "Auto throttle · Hold brake to reverse in Dust City") +
       "</small>" +
       btn("resume", "Resume", "gold") +
+      btn("graphics", "Graphics · " + save.graphics) +
+      btn("hand", save.rightStick ? "Joystick · Right" : "Joystick · Left") +
       (online ? "" : btn("play", "Restart")) +
       btn("home", "Exit to garage"),
   );
@@ -406,6 +420,11 @@ function results() {
   save.coins += reward;
   save.xp += xp;
   store();
+  disconnect();
+  tone(520, 1250, 0.6);
+  showScore(list, place, reward, xp);
+}
+function showScore(list, place, reward, xp) {
   modal(
     place === 1 ? "Victory" : "Place " + place + " / 8",
     list
@@ -432,11 +451,10 @@ function results() {
       " &nbsp; +" +
       xp +
       " XP</div>" +
-      btn("home", "Continue", "gold"),
+      btn("home", "Continue", "gold") +
+      (replay.duration > 0.5 ? btn("replay", "Watch replay") : ""),
   );
-  disconnect();
   screen.classList.add("results");
-  tone(520, 1250, 0.6);
 }
 function send(data) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(data));
@@ -513,6 +531,29 @@ screen.onclick = async (e) => {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
     } catch {}
+    return;
+  }
+  if (a === "replay") {
+    replayStart = performance.now();
+    screen.classList.add("watching");
+    $("#exitReplay").hidden = false;
+    $("#exitReplay").focus();
+    return;
+  }
+  if (a === "hand") {
+    save.rightStick = !save.rightStick;
+    hud.classList.toggle("mirrored", save.rightStick);
+    e.target.closest("button").textContent = save.rightStick
+      ? "Joystick · Right"
+      : "Joystick · Left";
+    store();
+    return;
+  }
+  if (a === "graphics") {
+    save.graphics =
+      profiles[(profiles.indexOf(save.graphics) + 1) % profiles.length];
+    store();
+    e.target.closest("button").textContent = "Graphics · " + save.graphics;
     return;
   }
   if (a === "inspect") {
@@ -671,6 +712,7 @@ for (const b of document.querySelectorAll("[data-code]")) {
       };
 }
 window.addEventListener("keydown", (e) => {
+  if (replayStart !== null && e.code === "Escape") return endReplay();
   if (!playing) return;
   if (e.code === "Escape" && !e.repeat) {
     if (paused) $("[data-action=resume]").click();
@@ -731,8 +773,22 @@ function display() {
     : new Date(Math.max(0, 150 - t) * 1000).toISOString().slice(14, 19);
   $("#speed").textContent = Math.round(Math.abs(c.v) * 3.6) + " KM/H";
   $("#speed").dataset.gear = c.v < 0 ? "R" : c.gear;
-  $("#nitro").style.width = c.nitro + "%";
-  $("#health").style.width = (100 * c.hp) / c.maxHp + "%";
+  const rev = Math.max(
+    0,
+    Math.min(1, (Math.abs(c.v) - (c.gear - 1) * 11) / 11),
+  );
+  $("#rev").style.transform = "scaleX(" + rev + ")";
+  $("#rev").classList.toggle("limit", rev > 0.88);
+  $("#nitro").style.transform = "scaleX(" + c.nitro / 100 + ")";
+  $("#health").style.transform = "scaleX(" + c.hp / c.maxHp + ")";
+  const release =
+    c.drift &&
+    c.chain >= driftWindow[0] &&
+    c.chain <= driftWindow[1] &&
+    c.grace > 0.3;
+  $("#meters").classList.toggle("release", release);
+  $("#timing").hidden = !c.drift || !c.chain;
+  $("#timing").value = Math.min(1, c.chain / driftWindow[0]);
   ctx.clearRect(0, 0, 150, 108);
   ctx.save();
   ctx.translate(75, 54);
@@ -745,11 +801,17 @@ function display() {
     ctx.strokeStyle = "#ddd";
     ctx.lineWidth = 8;
     ctx.stroke();
+    const p = point(jump.start, jump.lane);
+    ctx.fillStyle = "#37faff";
+    ctx.fillRect(p.x - 8, p.z - 8, 16, 16);
   } else {
     ctx.scale(0.28, 0.28);
     ctx.fillStyle = "#8a7972";
     for (const b of buildings) ctx.fillRect(b.x - 11, b.z - 11, 22, 22);
   }
+  ctx.fillStyle = "#ffda11";
+  for (const pickup of sim.drops)
+    if (!pickup.wait) ctx.fillRect(pickup.x - 5, pickup.z - 5, 10, 10);
   for (const a of [...sim.cars, c]) {
     if (a.dead || a.finished) continue;
     ctx.beginPath();
@@ -760,9 +822,23 @@ function display() {
   ctx.restore();
   for (const e of sim.events)
     if (e.t > lastEffect && (e.id === id || e.to === id)) {
+      if (["landing", "perfect", "kill"].includes(e.type)) {
+        if (e.id === id) {
+          message =
+            e.type === "landing"
+              ? "CLEAN LANDING +18"
+              : e.type === "perfect"
+                ? "PERFECT DRIFT +9"
+                : "TAKEDOWN +24";
+          tone(470, 1050, 0.19);
+          until = t + 0.86;
+          buzz(26);
+        }
+        continue;
+      }
       if (e.type === "ram") {
         if (e.id === id) {
-          message = "TAKEDOWN";
+          message = "TAKEDOWN +24";
           until = t + 1.25;
           buzz(55);
         }
@@ -808,9 +884,32 @@ function display() {
     );
   }
   const threat = $("#threat");
-  const incoming =
-    !c.dead && sim.ordnance.some((o) => !o.mine && o.id !== id && o.aim === id);
-  threat.hidden = !incoming;
+  let nearest = Infinity,
+    bearing = "";
+  if (!c.dead)
+    for (const missile of sim.ordnance) {
+      if (missile.mine || missile.id === id || missile.aim !== id) continue;
+      const x = missile.x - c.x,
+        z = missile.z - c.z;
+      const distance = Math.hypot(x, z);
+      if (distance >= nearest) continue;
+      nearest = distance;
+      const side = z * Math.cos(c.h) - x * Math.sin(c.h);
+      const forward = x * Math.cos(c.h) + z * Math.sin(c.h);
+      bearing =
+        Math.abs(side) > Math.abs(forward)
+          ? side > 0
+            ? "RIGHT"
+            : "LEFT"
+          : forward > 0
+            ? "AHEAD"
+            : "BEHIND";
+    }
+  threat.hidden = !bearing;
+  if (bearing && threat.dataset.direction !== bearing) {
+    threat.dataset.direction = bearing;
+    threat.textContent = "MISSILE · " + bearing;
+  }
   const notice = $("#notice");
   notice.classList.toggle("counting", t < 0);
   if (t < 0) notice.dataset.lights = Math.ceil(-t);
@@ -832,13 +931,15 @@ function display() {
     "drifting",
     !!(c.chain || c.stage || c.kick || c.draft) && !c.dead,
   );
-  $("#meters").dataset.chain = c.stage
-    ? "NITRO " + ["", "I", "II", "III"][c.stage]
-    : c.kick
-      ? "DRIFT BOOST"
-      : c.draft && !c.chain
-        ? "SLIPSTREAM"
-        : "DRIFT ×" + (1 + Math.floor(c.chain));
+  $("#meters").dataset.chain = release
+    ? "RELEASE!"
+    : c.stage
+      ? "NITRO " + ["", "I", "II", "III"][c.stage]
+      : c.kick
+        ? "DRIFT BOOST"
+        : c.draft && !c.chain
+          ? "SLIPSTREAM"
+          : "DRIFT ×" + (1 + Math.floor(c.chain));
   const delay = c.timers[selected];
   const label = c.jam
     ? "JAM " + c.jam.toFixed(1)
@@ -875,6 +976,14 @@ let lastSend = 0,
   lastEffect = 0,
   previousView = "",
   orbit = 0.24;
+function endReplay() {
+  replayStart = null;
+  screen.classList.remove("watching");
+  $("#exitReplay").hidden = true;
+  screen.querySelector("[data-action=replay]")?.focus();
+  previousView = "";
+}
+$("#exitReplay").onclick = endReplay;
 function loop(now) {
   const dt = Math.min(0.12, Math.max(0, (now - last) * 0.001));
   last = now;
@@ -913,6 +1022,7 @@ function loop(now) {
       acc += dt;
       while (acc >= step) {
         tick(sim, { 0: controls() });
+        replay.record(sim);
         acc -= step;
       }
     }
@@ -940,8 +1050,36 @@ function loop(now) {
     innerWidth,
     innerHeight,
   ].join(",");
-  if (!paused && (playing || previousView !== view))
-    render(sim, id, orbit, palette, dt, reduce.matches, save.kit, zoom);
+  if (replayStart !== null) {
+    const elapsed = (now - replayStart) * 0.001 * (reduce.matches ? 1 : 0.75);
+    const snap = replay.sample(elapsed);
+    if (!snap) endReplay();
+    else
+      render(
+        snap,
+        id,
+        orbit,
+        palette,
+        dt,
+        reduce.matches,
+        save.kit,
+        zoom,
+        save.graphics,
+        elapsed / replay.duration,
+      );
+  }
+  if (replayStart === null && !paused && (playing || previousView !== view))
+    render(
+      sim,
+      id,
+      orbit,
+      palette,
+      dt,
+      reduce.matches,
+      save.kit,
+      zoom,
+      save.graphics,
+    );
   previousView = playing ? "" : view;
   frame = requestAnimationFrame(loop);
 }

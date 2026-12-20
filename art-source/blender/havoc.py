@@ -57,6 +57,7 @@ cyan = paint("Plasma", "00cbff", 0.18, 0.18, 4)
 red = paint("Tail", "ff0821", 0.22, 0.2, 1.6)
 white = paint("Ice", "c6fdff", 0.15, 0.21, 5)
 ivory = paint("Ivory", "fff4d7")
+rotor = paint("Rotor", "91847a", .72, .34)
 parts = {}
 group = "Chassis"
 
@@ -343,7 +344,12 @@ for s in sides:
                 )
         wheel(0.44, 1.246, 0.024, pink, 0.01)
         wheel(0.379, 1.264, 0.022, black)
-        wheel(0.29, 1.278, 0.012, gun)
+        wheel(0.31, 1.278, 0.012, rotor)
+        for j in range(18):
+            a = j*pi/9
+            cylinder((x+.264*cos(a),s*1.286,.56+.264*sin(a)),.014,.006,void,Y,0,6)
+            if j%3 == 0:
+                cylinder((x+.112*cos(a),s*1.338,.56+.112*sin(a)),.019,.013,chrome,Y,0,6)
         for r, y, t, m in [
             (0.458, 1.236, 0.012, tread),
             (0.417, 1.263, 0.018, rose),
@@ -743,6 +749,30 @@ for i in range(-3,4):
     y=i*.103
     box((-2.365,y,.211),(.442,.024,.138),black,.007,(0,.158,0))
     box((-2.585,y,.246),(.013,.028,.128),steel,.003,(0,.158,0))
+
+# Mk IV: split rally wing, centre brake strip and armoured intercooler.
+group = "Chassis"
+for s in sides:
+    box((-2.066,s*1.03,1.826),(.57,.062,.345),black,.022,(0,.22,0))
+    box((-2.082,s*1.065,1.919),(.49,.019,.09),orange,.008,(0,.22,0))
+    for j in range(3):
+        box((-2.22+j*.087,s*1.071,1.798),(.043,.015,.105),ivory,0,(0,-.37,0))
+    box((-2.242,s*.595,1.954),(.14,.909,.045),black,.009,(0,.22,0))
+    box((-2.314,s*.595,1.968),(.017,.902,.027),orange,.004)
+    rod((-2.16,s*.95,1.23),(-2.244,s*.735,1.9),.024,gun)
+    box((-2.34,s*.541,1.245),(.121,.719,.117),black,.018)
+    for j in range(7):
+        box((-2.406,s*(.252+j*.096),1.248),(.017,.073,.051),red,.004)
+    box((2.46,s*.664,.319),(.32,.785,.073),black,.014,(0,-.08,0))
+    box((2.616,s*.664,.329),(.026,.754,.024),orange,.004)
+    rod((2.568,s*.91,.341),(2.429,s*.902,.739),.014,chrome)
+    for j in range(3):
+        box((.38+j*.102,s*1.067,.755),(.063,.048,.394),black,.006,(0,-.38,0))
+        box((.38+j*.102,s*1.094,.756),(.023,.016,.352),ivory,0,(0,-.38,0))
+    # Safety mesh over the rear quarter window, plus twin shark fins.
+    for j in range(4):
+        rod((-.96+j*.115,s*.753,1.322),(-.727+j*.086,s*.682,1.662),.014,gun,8)
+    plate([(-1.86,s*.39,1.37),(-1.47,s*.39,1.44),(-1.84,s*.39,1.738)],Y,.035,gun,.005)
 
 # Bake bevels and merge by articulation, preserving PBR slots and pivots.
 dg = b.context.evaluated_depsgraph_get()

@@ -2,7 +2,17 @@
 
 Mevcut Next.js tanıtım sitesi bağımsız çalışır. Oynanabilir sürüm `preview/` içinde WebGL 2 ile çalışıyor. Unity sürümünde iki tek oyunculu mod, yedi bot ve dokunmatik kontroller bulunur. Tarayıcı görüntüleri Unity çıktısı değildir.
 
-## HAVOC Mk III
+## HAVOC Mk IV · Skull Pass sürüş testi
+
+- Tüneli geçince sol şeritteki turkuaz okları takip edin. Rampa 282. metrede başlar ve 294. metrede biter. Rampayı 80 km/sa üzerindeki hızla terk edin. Yere düz inerken araca çarpmadan 18 nitro kazanın. Sağ şerit düz devam eder.
+- Virajda joystick ile yön verirken drift düğmesini basılı tutun. Kayma başladıktan sonra 0,78–1,12 saniye arasında **Release!** uyarısını gördüğünüzde bırakın. Zamanında bırakmak 9 nitro ve 0,31 saniye ek hızlanma sağlar.
+- Web sürümünde duraklatma menüsünden joystick tarafı ve grafik profili değiştirilebilir. Auto mobilde çözünürlüğü kare süresine göre ayarlar. Performance dinamik gölgeleri ve bazı parçacıkları kapatır. Ultra daha yüksek çözünürlüğe izin verir. Ayarlar bu tarayıcıda kalır.
+- Web'de tek oyunculu maçın sonunda **Watch replay** ile son dört saniyeyi izleyin. Tekrarı Esc ile veya ekrandaki düğmeyle kapatın. Aynı maç için ödül yalnızca bir defa verilir.
+- Web'de Dust City varillerini roketle patlatın. Rakibi bariyere iterek son darbeyi vurmayı deneyin. Eleme başına 24 nitro kazanılır. Nitro kapasitesi 100 ile sınırlıdır.
+
+Araç geometrisini `art-source/blender/havoc.py` üretir. Pistteki rampa ve çevre değişikliklerini Unity'ye aktarmak için `preview` dizininde `npm run stages` çalıştırın. Rampa ölçüleri değişirse `sim.js` ve `NitroRacing.cs` değerlerini eşleştirin.
+
+## HAVOC Mk III · Önceki sürüm
 
 [Sesli oynanış kaydı](design/unity/HavocMkIII.mp4) Skull Pass ve Dust City’yi aynı videoda gösterir. [Test raporunda](design/unity/README.md) Android ölçümleri ve iki sürüm arasındaki farklar yer alır.
 

@@ -1,3 +1,4 @@
+import { length } from "./sim.js";
 // Adaptive rhythm and vehicle pass-bys share one muted bus.
 // Notes are scheduled on simulation beats so pausing never builds a queue.
 export function soundtrack(ctx, buffer) {
@@ -14,6 +15,20 @@ export function soundtrack(ctx, buffer) {
   air.gain.value = 0;
   rush.connect(filter).connect(air).connect(bus);
   rush.start();
+  // Early reflections from the tunnel walls. A single tap, no feedback loop.
+  const echo = ctx.createDelay(0.25),
+    wet = ctx.createGain(),
+    wall = ctx.createBiquadFilter();
+  echo.delayTime.value = 0.119;
+  wall.frequency.value = 2100;
+  wet.gain.value = 0;
+  air.connect(echo).connect(wall).connect(wet).connect(bus);
+  const spool = ctx.createOscillator(),
+    whine = ctx.createGain();
+  whine.gain.value = 0;
+  spool.connect(whine).connect(bus);
+  spool.start();
+  let previousBoost = false;
   let beat = -1,
     gear = 1;
   const pan = ctx.createStereoPanner?.();
@@ -45,9 +60,20 @@ export function soundtrack(ctx, buffer) {
     const enabled = g && c && !muted && !c.dead && g.t >= 0;
     bus.gain.setTargetAtTime(enabled ? 0.65 : 0, t, 0.035);
     if (!enabled) {
+      previousBoost = false;
       beat = -1;
       return;
     }
+    const d = c.d % length;
+    wet.gain.setTargetAtTime(g.race && d > 148 && d < 205 ? 0.58 : 0, t, 0.055);
+    spool.frequency.setTargetAtTime(
+      375 + Math.abs(c.v) * 7 + c.stage * 176,
+      t,
+      0.09,
+    );
+    whine.gain.setTargetAtTime(c.boost ? 0.013 + 0.003 * c.stage : 0, t, 0.04);
+    if (previousBoost && !c.boost) voice(830, 110, 0.28, 0.032, "triangle");
+    previousBoost = c.boost;
     air.gain.setTargetAtTime(
       0.12 * (Math.abs(c.v) / 70) ** 2 + 0.016 * c.stage,
       t,

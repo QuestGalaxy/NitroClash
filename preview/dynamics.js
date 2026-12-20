@@ -5,6 +5,31 @@ import { angle, clamp } from "./sim.js";
 export function finish(source, detail, panorama) {
   const mat = source.clone();
   if (!detail) return mat;
+  if (mat.name === "Carbon") {
+    // Sub-pixel weaves fade to the averaged finish instead of shimmering at speed.
+    mat.metalness = 0.46;
+    mat.roughness = 0.38;
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader =
+        "varying vec3 carbonP;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\ncarbonP=position;",
+        );
+      shader.fragmentShader =
+        "varying vec3 carbonP;\n" +
+        shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+        vec2 braid=vec2(carbonP.x+carbonP.z,carbonP.y-carbonP.z*.7)*68.;
+        float detailScale=1.-smoothstep(.3,1.,length(fwidth(braid)));
+        float weave=sin((braid.x+braid.y)*3.14159)*sin((braid.x-braid.y)*3.14159);
+        diffuseColor.rgb*=1.1+.43*detailScale*weave;
+      `,
+        );
+    };
+    return mat;
+  }
   const painted = ["Tangerine", "Acid", "Pulse"].includes(mat.name);
   if (
     !painted &&
@@ -164,8 +189,7 @@ export function rig(body, wheels, turret, jets, shadow) {
         clamp((roll * v.z - pitch * v.x - drop) * scale, -0.093, 0.112);
     }
     shadow.material.opacity = 0.91 / (1 + c.lift * 0.55);
-    jets.position.y = body.position.y;
-    jets.rotation.copy(body.rotation);
+    // Jets are children of the sprung chassis. Keep their transforms local.
     for (const b of barrels) {
       b.material.color.setHex(
         c.kick && !c.boost
