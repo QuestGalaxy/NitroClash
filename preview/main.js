@@ -1,0 +1,963 @@
+import { soundtrack } from "./sound.js";
+let scoreAudio,
+  inspect = false,
+  zoom = 0;
+import {
+  createIcons,
+  Skull,
+  Check,
+  ChevronLeft,
+  ChevronsRight,
+  ChevronRight,
+  Flag,
+  Rotate3d,
+  Wrench,
+  Pause,
+  Coins,
+  Zap,
+  Wind,
+  Rocket,
+  Volume2,
+  VolumeX,
+  OctagonMinus,
+  Users,
+  Maximize,
+  Gift,
+  ShoppingCart,
+} from "lucide";
+import { world } from "./world.js";
+import {
+  builds,
+  tick,
+  step,
+  create,
+  rank,
+  length,
+  colors,
+  point,
+  buildings,
+} from "./sim.js";
+const icons = {
+  Skull,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsRight,
+  Flag,
+  Rotate3d,
+  Wrench,
+  Pause,
+  Coins,
+  Zap,
+  Wind,
+  Rocket,
+  Volume2,
+  VolumeX,
+  OctagonMinus,
+  Users,
+  Maximize,
+  Gift,
+  ShoppingCart,
+};
+const $ = (s) => document.querySelector(s),
+  canvas = $("#view"),
+  screen = $("#screen"),
+  hud = $("#hud"),
+  ctx = $("#radar").getContext("2d");
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const keys = new Set();
+let sim = null,
+  paused = false,
+  id = 0,
+  mode =
+    new URLSearchParams(location.search).get("mode") === "deathmatch"
+      ? "deathmatch"
+      : "race",
+  rotation = 0.83,
+  render,
+  socket = null,
+  playing = false,
+  online = false,
+  muted = false,
+  drag = null,
+  frame,
+  last = 0,
+  acc = 0,
+  page = "home",
+  message = "",
+  until = 0;
+const save = { kit: 0, coins: 0, xp: 0, level: 0, paint: 0, owned: [0, 1, 2] };
+try {
+  Object.assign(save, JSON.parse(localStorage.getItem("nc.preview1")) || {});
+} catch {}
+function store() {
+  try {
+    localStorage.setItem("nc.preview1", JSON.stringify(save));
+  } catch {}
+}
+let audio,
+  engine,
+  exhaust,
+  induction,
+  gain,
+  roadGain,
+  noise,
+  selected = 0,
+  lastBuzz = -1000;
+const weaponNames = ["GUN", "ROCKET", "MINE", "EMP"];
+const selector = $("#weapon");
+function buzz(ms) {
+  if (
+    !navigator.vibrate ||
+    reduce.matches ||
+    performance.now() - lastBuzz < 250
+  )
+    return;
+  lastBuzz = performance.now();
+  navigator.vibrate(ms);
+}
+function selectWeapon(index) {
+  selected = index;
+  tone(390 + index * 90, 820, 0.08);
+  buzz(12);
+}
+selector.onclick = () => selectWeapon((selected + 1) % 4);
+
+function audioOn() {
+  if (!window.AudioContext) return;
+  if (!audio) {
+    audio = new AudioContext();
+    gain = audio.createGain();
+    gain.gain.value = 0;
+    gain.connect(audio.destination);
+    engine = audio.createOscillator();
+    engine.type = "triangle";
+    engine.connect(gain);
+    engine.start();
+    exhaust = audio.createOscillator();
+    exhaust.setPeriodicWave(
+      audio.createPeriodicWave(
+        new Float32Array(9),
+        new Float32Array([0, 0.46, 0.09, 0.24, 0.11, 0.15, 0.06, 0.025, 0.04]),
+        { disableNormalization: true },
+      ),
+    );
+    induction = audio.createBiquadFilter();
+    induction.type = "lowpass";
+    exhaust.connect(induction).connect(gain);
+    exhaust.start();
+    roadGain = audio.createGain();
+    roadGain.gain.value = 0;
+    roadGain.connect(audio.destination);
+    noise = audio.createBufferSource();
+    const buf = audio.createBuffer(1, 24000, 24000),
+      data = buf.getChannelData(0);
+    let v = 0;
+    for (let i = 0; i < data.length; i++) {
+      v += (Math.random() * 2 - 1 - v) * 0.16;
+      data[i] = v + 0.08 * Math.sin((2 * Math.PI * 731 * i) / 24000);
+    }
+    scoreAudio = soundtrack(audio, buf);
+    noise.buffer = buf;
+    noise.loop = true;
+    noise.connect(roadGain);
+    noise.start();
+  }
+  audio.resume();
+}
+function tone(hz, end, duration = 0.15) {
+  if (!audio || muted) return;
+  const o = audio.createOscillator(),
+    v = audio.createGain(),
+    t = audio.currentTime;
+  o.type = hz > 400 ? "sine" : "sawtooth";
+  o.frequency.setValueAtTime(hz, t);
+  o.frequency.exponentialRampToValueAtTime(end, t + duration);
+  v.gain.setValueAtTime(0.055, t);
+  v.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  o.connect(v);
+  v.connect(audio.destination);
+  o.start();
+  o.stop(t + duration);
+}
+const icon = (name) => '<i data-lucide="' + name + '"></i>';
+const btn = (action, text, css = "") =>
+  '<button class="' +
+  css +
+  '" data-action="' +
+  action +
+  '">' +
+  text +
+  "</button>";
+const cost = () => 400 * (save.level + 1);
+function ui(content, overlay = false) {
+  screen.className = overlay ? "overlay" : content ? page : "";
+  screen.innerHTML = content;
+  createIcons({ icons });
+  screen
+    .querySelector("[data-action=inspect]")
+    ?.setAttribute("aria-pressed", String(inspect));
+}
+function menu(tab = "home") {
+  page = tab;
+  const build = builds[save.kit];
+  const home = tab === "home",
+    garage = tab === "garage";
+  const title = home
+    ? '<div class="slab brand">' +
+      '<img src="/gate.png" alt="">NITROCLASH</div>'
+    : btn("home", icon("chevron-left") + tab, "brand");
+  let content = "";
+  if (home) {
+    content =
+      '<div class="row"><h1>' +
+      build.name +
+      '</h1><span class="badge">LV ' +
+      (save.level + 1) +
+      "</span></div>" +
+      ["race", "deathmatch"]
+        .map(
+          (m) =>
+            '<button class="mode ' +
+            (mode === m ? "selected" : "") +
+            '" style="--img:url(/' +
+            m +
+            '-v1.png)" data-action="' +
+            m +
+            '">' +
+            icon(m === "race" ? "flag" : "skull") +
+            (m === "race"
+              ? "<span>Nitro Race<small>Skull Pass</small></span>"
+              : "<span>Deathmatch<small>Dust City</small></span>") +
+            "</button>",
+        )
+        .join("") +
+      "<small>" +
+      (mode === "race"
+        ? "3 laps · 8 drivers · 1.17 km"
+        : "Free for all · 10 KOs · 02:30") +
+      "</small>" +
+      btn("play", "Play " + icon("chevrons-right"), "gold");
+  } else if (garage) {
+    content =
+      '<div class="row"><h2>' +
+      build.name +
+      '</h2><span class="badge">LV ' +
+      (save.level + 1) +
+      '</span></div><small>MK III &nbsp; / &nbsp; Drag to rotate</small><div class="swatches">' +
+      save.owned
+        .map(
+          (i) =>
+            '<button aria-label="Paint ' +
+            i +
+            '" data-action="paint' +
+            i +
+            '" style="background:' +
+            colors[i] +
+            '">' +
+            (save.paint === i ? icon("check") : "") +
+            "</button>",
+        )
+        .join("") +
+      '</div><div class="row">Engine <em>' +
+      ((49 + build.speed + save.level) * 3.6).toFixed(0) +
+      ' km/h</em></div><div class="row">Cannon <em>' +
+      (build.damage + save.level * 2) +
+      " DMG</em></div>" +
+      btn(
+        "upgrade",
+        save.level === 5 ? "Max level" : "Upgrade " + icon("coins") + cost(),
+        "gold",
+      ) +
+      "<small>Solo upgrades · Equal stats online</small>";
+  } else {
+    content =
+      "<h2>Neon Rebels</h2><small>Season 01 • " +
+      save.xp +
+      " XP</small>" +
+      btn(
+        "pass",
+        icon("gift") +
+          (save.owned.includes(3)
+            ? "Crimson claimed"
+            : save.xp >= 450
+              ? "Claim Crimson"
+              : "Crimson • 450 XP"),
+      ) +
+      [4, 5, 6, 7]
+        .map((i, j) =>
+          btn(
+            "buy" + i,
+            '<b style="color:' +
+              colors[i] +
+              '">●</b>' +
+              ["Violet", "Gold", "Ice", "Blue"][j] +
+              (save.owned.includes(i) ? " ✓" : " · 600"),
+          ),
+        )
+        .join("");
+  }
+  ui(
+    '<div class="line">' +
+      title +
+      '<div class="actions"><div class="slab">' +
+      icon("coins") +
+      save.coins +
+      '</div><button aria-label="Sound" data-action="sound">' +
+      icon(muted ? "volume-x" : "volume-2") +
+      "</button>" +
+      (document.fullscreenEnabled
+        ? '<button aria-label="Fullscreen" data-action="full">' +
+          icon("maximize") +
+          "</button>"
+        : "") +
+      '</div></div><div class="panel">' +
+      content +
+      '</div><div class="bottom">' +
+      (home
+        ? btn("garage", icon("wrench") + " Garage") +
+          btn("shop", icon("shopping-cart") + " Shop") +
+          (import.meta.env.MODE === "public"
+            ? '<a class="exit-site" href="https://nitroclash.net/">' +
+              icon("chevron-left") +
+              " Site</a>"
+            : btn("lan", icon("users") + " LAN"))
+        : btn("rotate", icon("rotate-3d") + " Rotate") +
+          btn("kits", "Body kits") +
+          (garage ? btn("inspect", inspect ? "Reset" : "Inspect") : "")) +
+      "</div>",
+  );
+  if (!home && garage && (save.level >= 5 || save.coins < cost()))
+    $("[data-action=upgrade]").disabled = true;
+}
+function modal(title, body) {
+  ui(
+    '<section class="panel"><h1>' + title + "</h1>" + body + "</section>",
+    true,
+  );
+}
+function disconnect() {
+  const s = socket;
+  socket = null;
+  online = false;
+  if (s) s.close();
+}
+function home() {
+  disconnect();
+  playing = paused = false;
+  id = 0;
+  sim = null;
+  hud.hidden = true;
+  resetControls();
+  menu();
+}
+function play() {
+  audioOn();
+  if (!online) {
+    id = 0;
+    sim = create(mode, [0], save.level, save.kit);
+  }
+  selected = 0;
+  playing = true;
+  paused = false;
+  resetControls();
+  acc = 0;
+  lastEffect = 0;
+  until = 0;
+  hud.hidden = false;
+  ui("");
+  last = performance.now();
+}
+function pause() {
+  if (!playing || paused) return;
+  resetControls();
+  paused = true;
+  hud.hidden = true;
+  if (online) send({ keys: {} });
+  modal(
+    online ? "Live match" : "Paused",
+    "<p>← → Steer · ↓ Brake · Shift Drift</p><p>Space Nitro · F Fire · Q / 1–4 Weapon · Esc Pause</p><small>" +
+      (online
+        ? "Match continues while away"
+        : "Auto throttle · Hold brake to reverse in Dust City") +
+      "</small>" +
+      btn("resume", "Resume", "gold") +
+      (online ? "" : btn("play", "Restart")) +
+      btn("home", "Exit to garage"),
+  );
+}
+function results() {
+  paused = false;
+  playing = false;
+  resetControls();
+  hud.hidden = true;
+  const list = rank(sim),
+    place = list.indexOf(sim.cars[id]) + 1;
+  const reward = 200 + (8 - place) * 100,
+    xp = 100 + (8 - place) * 50;
+  save.coins += reward;
+  save.xp += xp;
+  store();
+  modal(
+    place === 1 ? "Victory" : "Place " + place + " / 8",
+    list
+      .slice(0, 3)
+      .map(
+        (c, i) =>
+          '<div class="row"><em>' +
+          (i + 1) +
+          " • " +
+          c.name +
+          "</em>" +
+          (sim.race
+            ? c.finished
+              ? c.finished.toFixed(2) + " s"
+              : "DNF"
+            : c.kills + " KO") +
+          "</div>",
+      )
+      .join("") +
+      '<div class="slab">' +
+      icon("coins") +
+      "+" +
+      reward +
+      " &nbsp; +" +
+      xp +
+      " XP</div>" +
+      btn("home", "Continue", "gold"),
+  );
+  disconnect();
+  screen.classList.add("results");
+  tone(520, 1250, 0.6);
+}
+function send(data) {
+  if (socket?.readyState === 1) socket.send(JSON.stringify(data));
+}
+function lobby() {
+  disconnect();
+  const s = (socket = new WebSocket(
+    (location.protocol === "https:" ? "wss://" : "ws://") +
+      location.host +
+      "/squad",
+  ));
+  modal("Connecting", btn("home", "Cancel"));
+  s.onopen = () => send({ join: mode, kit: save.kit, paint: save.paint });
+  s.onmessage = (e) => {
+    if (socket !== s) return;
+    const d = JSON.parse(e.data);
+    if (d.error) {
+      disconnect();
+      modal("Room busy", btn("home", "Back"));
+      return;
+    }
+    if (d.lobby) {
+      id = d.id;
+      modal(
+        "LAN • " + mode,
+        d.players
+          .map(
+            (a) =>
+              '<div class="row">' +
+              a.name +
+              "<em>" +
+              builds[a.kit].name +
+              "</em></div>",
+          )
+          .join("") +
+          "<p>" +
+          d.lobby +
+          " / 4 • You are " +
+          d.name +
+          "</p><small>Open the LAN link on the same Wi-Fi. Bots fill the grid.</small>" +
+          (d.host
+            ? btn("start", "Start match", "gold")
+            : "<strong>Waiting for host</strong>") +
+          btn("home", "Leave"),
+      );
+      return;
+    }
+    if (d.game) {
+      sim = d.game;
+      if (!online) {
+        online = true;
+        play();
+      }
+      if (sim.over) results();
+    }
+  };
+  s.onclose = () => {
+    if (socket === s) {
+      home();
+      modal(
+        "Disconnected",
+        "<p>Use the local game server for LAN.</p>" + btn("home", "Back"),
+      );
+    }
+  };
+}
+screen.onclick = async (e) => {
+  const a = e.target.closest("button")?.dataset.action;
+  if (!a) return;
+  audioOn();
+  tone(660, 380, 0.07);
+  if (a === "full") {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {}
+    return;
+  }
+  if (a === "inspect") {
+    inspect = !inspect;
+    const button = e.target.closest("button");
+    button.textContent = inspect ? "Reset" : "Inspect";
+    button.setAttribute("aria-pressed", String(inspect));
+    return;
+  }
+  if (a === "home") {
+    inspect = false;
+    return home();
+  }
+  if (a === "play") return play();
+  if (a === "resume") {
+    paused = false;
+    hud.hidden = false;
+    ui("");
+    last = performance.now();
+    return;
+  }
+  if (a === "lan") return lobby();
+  if (a === "start") return send({ start: true });
+  if (a === "sound") muted = !muted;
+  if (a === "race" || a === "deathmatch") mode = a;
+  if (a === "garage" || a === "shop") page = a;
+  if (a === "kits") {
+    modal(
+      "Havoc • Build",
+      builds
+        .map((b, i) =>
+          btn(
+            "kit" + i,
+            b.name +
+              " · " +
+              Math.round((49 + b.speed) * 3.6) +
+              " km/h · " +
+              b.hp +
+              " HP",
+            i === save.kit ? "selected" : "",
+          ),
+        )
+        .join("") + btn("garage", "Back"),
+    );
+    return;
+  }
+  if (a.startsWith("kit")) {
+    save.kit = Number(a.slice(-1));
+    page = "garage";
+  }
+  if (a === "rotate") rotation += Math.PI / 2;
+  if (a.startsWith("paint")) save.paint = Number(a.slice(-1));
+  if (a === "upgrade" && save.coins >= cost() && save.level < 5) {
+    save.coins -= cost();
+    save.level++;
+  }
+  if (a === "pass" && save.xp >= 450 && !save.owned.includes(3))
+    save.owned.push(3);
+  if (a.startsWith("buy")) {
+    let i = Number(a.slice(-1));
+    if (!save.owned.includes(i) && save.coins >= 600) {
+      save.owned.push(i);
+      save.coins -= 600;
+    }
+    if (save.owned.includes(i)) save.paint = i;
+    else
+      return modal(
+        "Need coins",
+        "<p>Earn " +
+          (600 - save.coins) +
+          " more coins by finishing a match.</p>" +
+          btn("shop", "Shop"),
+      );
+  }
+  store();
+  menu(page);
+};
+$("#pause").onclick = pause;
+canvas.onpointerdown = (e) => {
+  if (!sim) {
+    canvas.setPointerCapture(e.pointerId);
+    drag = e.clientX;
+  }
+};
+canvas.onpointermove = (e) => {
+  if (drag != null) {
+    rotation += (drag - e.clientX) * 0.009;
+    drag = e.clientX;
+  }
+};
+canvas.onlostpointercapture = () => (drag = null);
+// One steering pointer owns the stick until release, even outside the pad.
+const stick = $("#steering");
+let driver = null,
+  analog = 0;
+function moveStick(e) {
+  if (e.pointerId !== driver?.id) return;
+  const offset = Math.max(
+    -1,
+    Math.min(1, (e.clientX - driver.x) / driver.travel),
+  );
+  const t = Math.max(0, (Math.abs(offset) - 0.09) / 0.91);
+  analog = Math.sign(offset) * t * (0.65 + 0.35 * t);
+  stick.style.setProperty("--throw", offset * 33 + "%");
+  stick.setAttribute("aria-valuenow", Math.round(analog * 100));
+}
+function releaseStick(e) {
+  if (!driver || (e && e.pointerId !== driver.id)) return;
+  const { id } = driver;
+  driver = null;
+  analog = 0;
+  stick.style.removeProperty("--throw");
+  stick.setAttribute("aria-valuenow", "0");
+  stick.classList.remove("held");
+  showKeyboardTurn();
+  if (stick.hasPointerCapture(id)) stick.releasePointerCapture(id);
+}
+function resetControls() {
+  releaseStick();
+  keys.clear();
+  showKeyboardTurn();
+  for (const b of hud.querySelectorAll(".down")) b.classList.remove("down");
+}
+stick.onpointerdown = (e) => {
+  if (e.button !== 0 || driver || !playing || paused) return;
+  const rect = stick.getBoundingClientRect();
+  stick.setPointerCapture(e.pointerId);
+  driver = {
+    id: e.pointerId,
+    x: rect.left + rect.width / 2,
+    travel: rect.width * 0.33,
+  };
+  stick.classList.add("held");
+  moveStick(e);
+};
+stick.onpointermove = moveStick;
+stick.onpointerup =
+  stick.onpointercancel =
+  stick.onlostpointercapture =
+    releaseStick;
+window.addEventListener("resize", () => releaseStick());
+
+for (const b of document.querySelectorAll("[data-code]")) {
+  const k = b.dataset.code;
+  b.onpointerdown = (e) => {
+    b.setPointerCapture(e.pointerId);
+    keys.add(k);
+    b.classList.add("down");
+  };
+  b.onlostpointercapture =
+    b.onpointercancel =
+    b.onpointerup =
+      () => {
+        keys.delete(k);
+        b.classList.remove("down");
+      };
+}
+window.addEventListener("keydown", (e) => {
+  if (!playing) return;
+  if (e.code === "Escape" && !e.repeat) {
+    if (paused) $("[data-action=resume]").click();
+    else pause();
+    return;
+  }
+  if (paused) return;
+  if (!e.repeat && e.code === "KeyQ") selectWeapon((selected + 1) % 4);
+  if (!e.repeat && /^Digit[1-4]$/.test(e.code))
+    selectWeapon(Number(e.code.slice(-1)) - 1);
+  if (["Space", "ArrowLeft", "ArrowRight", "ArrowDown"].includes(e.code))
+    e.preventDefault();
+  keys.add(e.code);
+  showKeyboardTurn();
+});
+function showKeyboardTurn() {
+  if (driver) return;
+  const value = controls().steer;
+  stick.style.setProperty("--throw", value * 33 + "%");
+  stick.setAttribute("aria-valuenow", value * 100);
+}
+window.onkeyup = (e) => {
+  keys.delete(e.code);
+  showKeyboardTurn();
+};
+window.onblur = resetControls;
+document.onvisibilitychange = () => {
+  if (document.hidden) {
+    pause();
+    audio?.suspend();
+  } else {
+    audio?.resume();
+    last = performance.now();
+  }
+};
+function controls() {
+  const down = (...names) => names.some((n) => keys.has(n));
+  return {
+    steer: driver
+      ? analog
+      : Number(down("KeyD", "ArrowRight")) - Number(down("KeyA", "ArrowLeft")),
+    boost: down("Space"),
+    weapon: selected,
+    fire: down("KeyF"),
+    drift: down("ShiftLeft", "ShiftRight"),
+    brake: down("ArrowDown", "KeyS"),
+  };
+}
+const path = Array.from({ length: 180 }, (_, i) => point((i * length) / 180));
+function display() {
+  const c = sim.cars[id],
+    t = sim.t;
+  $("#place").textContent = sim.race
+    ? rank(sim).indexOf(c) + 1 + "/8"
+    : c.kills + "/10";
+  $("#lap").textContent = sim.race
+    ? "LAP " + Math.min(3, Math.max(1, 1 + Math.floor(c.d / length))) + "/3"
+    : new Date(Math.max(0, 150 - t) * 1000).toISOString().slice(14, 19);
+  $("#speed").textContent = Math.round(Math.abs(c.v) * 3.6) + " KM/H";
+  $("#speed").dataset.gear = c.v < 0 ? "R" : c.gear;
+  $("#nitro").style.width = c.nitro + "%";
+  $("#health").style.width = (100 * c.hp) / c.maxHp + "%";
+  ctx.clearRect(0, 0, 150, 108);
+  ctx.save();
+  ctx.translate(75, 54);
+  if (sim.race) {
+    ctx.scale(0.29, 0.29);
+    ctx.translate(0, -160);
+    ctx.beginPath();
+    for (const p of path) ctx.lineTo(p.x, p.z);
+    ctx.closePath();
+    ctx.strokeStyle = "#ddd";
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  } else {
+    ctx.scale(0.28, 0.28);
+    ctx.fillStyle = "#8a7972";
+    for (const b of buildings) ctx.fillRect(b.x - 11, b.z - 11, 22, 22);
+  }
+  for (const a of [...sim.cars, c]) {
+    if (a.dead || a.finished) continue;
+    ctx.beginPath();
+    ctx.arc(a.x, a.z, a === c ? 19 : 11, 0, 7);
+    ctx.fillStyle = a === c ? "#ffda11" : "#ff3345";
+    ctx.fill();
+  }
+  ctx.restore();
+  for (const e of sim.events)
+    if (e.t > lastEffect && (e.id === id || e.to === id)) {
+      if (e.type === "ram") {
+        if (e.id === id) {
+          message = "TAKEDOWN";
+          until = t + 1.25;
+          buzz(55);
+        }
+        continue;
+      }
+      if (["mine", "rocket", "emp", "detonate"].includes(e.type)) {
+        tone(e.type === "emp" ? 920 : 152, 38, 0.4);
+        buzz(24);
+        continue;
+      }
+      if (
+        e.type === "impact" ||
+        e.type === "blast" ||
+        (e.type === "shot" && e.to === id)
+      )
+        buzz(42);
+      if (e.type === "shot") tone(e.id === id ? 210 : 98, 42);
+      else {
+        tone(
+          e.type === "nitro" || e.type === "repair" ? 660 : 120,
+          e.type === "nitro" || e.type === "repair" ? 930 : 19,
+          0.32,
+        );
+        if (e.type !== "impact") {
+          message =
+            e.type === "repair"
+              ? "SHIELD +"
+              : e.type === "nitro"
+                ? "NITRO +"
+                : "WRECKED";
+          until = t + 0.7;
+        }
+      }
+    }
+  lastEffect = t;
+  const title = $("#gridTitle");
+  title.hidden = t >= -0.58;
+  if (!title.hidden) {
+    title.textContent = sim.race ? "SKULL PASS" : "DUST CITY";
+    title.style.setProperty(
+      "--grid",
+      reduce.matches ? 1 : Math.max(0, (t + 3) / 2.42),
+    );
+  }
+  const threat = $("#threat");
+  const incoming =
+    !c.dead && sim.ordnance.some((o) => !o.mine && o.id !== id && o.aim === id);
+  threat.hidden = !incoming;
+  const notice = $("#notice");
+  notice.classList.toggle("counting", t < 0);
+  if (t < 0) notice.dataset.lights = Math.ceil(-t);
+  notice.textContent =
+    t < 0
+      ? Math.ceil(-t)
+      : t < 0.7
+        ? "GO!"
+        : c.finished
+          ? "FINISHED"
+          : c.dead
+            ? "RESPAWNING"
+            : until > t
+              ? message
+              : "";
+  hud.classList.toggle("boost", c.boost && !c.dead);
+  hud.classList.toggle("danger", c.hp < 30);
+  hud.classList.toggle(
+    "drifting",
+    !!(c.chain || c.stage || c.kick || c.draft) && !c.dead,
+  );
+  $("#meters").dataset.chain = c.stage
+    ? "NITRO " + ["", "I", "II", "III"][c.stage]
+    : c.kick
+      ? "DRIFT BOOST"
+      : c.draft && !c.chain
+        ? "SLIPSTREAM"
+        : "DRIFT ×" + (1 + Math.floor(c.chain));
+  const delay = c.timers[selected];
+  const label = c.jam
+    ? "JAM " + c.jam.toFixed(1)
+    : weaponNames[selected] + (delay ? "  " + delay.toFixed(1) : "   ›");
+  if (selector.textContent !== label) {
+    selector.textContent = label;
+    selector.setAttribute(
+      "aria-label",
+      "Switch weapon, " + weaponNames[selected],
+    );
+  }
+  selector.style.setProperty(
+    "--ready",
+    100 * (1 - delay / [builds[c.kit].delay, 2.3, 3.5, 6][selected]) + "%",
+  );
+  hud.classList.toggle("hit", c.hit > 0.15);
+  if (gain && !muted) {
+    const rev =
+      45 +
+      Math.abs(c.v) * 1.21 +
+      Math.max(0, Math.abs(c.v) - (c.gear - 1) * 11) * 3.8 +
+      7 * c.stage -
+      125 * c.shift;
+    engine.frequency.setTargetAtTime(rev, audio.currentTime, 0.048);
+    exhaust.frequency.setTargetAtTime(rev * 0.503, audio.currentTime, 0.031);
+    induction.frequency.setTargetAtTime(
+      240 + rev * 3 + c.stage * 460 + (c.drift ? 490 : 0),
+      audio.currentTime,
+      0.06,
+    );
+  }
+}
+let lastSend = 0,
+  lastEffect = 0,
+  previousView = "",
+  orbit = 0.24;
+function loop(now) {
+  const dt = Math.min(0.12, Math.max(0, (now - last) * 0.001));
+  last = now;
+  const active = playing && !paused;
+  if (scoreAudio)
+    scoreAudio(active ? sim : null, active ? sim.cars[id] : null, muted);
+  if (roadGain) {
+    const c = active ? sim.cars[id] : null;
+    roadGain.gain.setTargetAtTime(
+      !muted && c && !c.dead && c.lift < 0.15
+        ? Math.min(1, Math.abs(c.v) / 24) *
+            (c.drift ? 0.19 : c.dirt ? 0.11 : 0.023)
+        : 0,
+      audio.currentTime,
+      0.05,
+    );
+    noise.playbackRate.setTargetAtTime(
+      c?.dirt ? 0.46 : c?.drift ? 1.26 : 0.83,
+      audio.currentTime,
+      0.06,
+    );
+  }
+  if (gain)
+    gain.gain.setTargetAtTime(
+      active && !muted ? 0.065 : 0,
+      audio.currentTime,
+      0.08,
+    );
+  if (active) {
+    if (online) {
+      if (now - lastSend > 32) {
+        send({ keys: controls() });
+        lastSend = now;
+      }
+    } else {
+      acc += dt;
+      while (acc >= step) {
+        tick(sim, { 0: controls() });
+        acc -= step;
+      }
+    }
+    display();
+    if (sim.over) results();
+  }
+  const palette =
+    sim?.cars.map((c) => colors[c.paint ?? c.id]) ?? colors.slice();
+  palette[id] = colors[save.paint];
+  const targetAngle = rotation + (page === "garage" ? 0.47 : 0);
+  orbit =
+    reduce.matches || drag !== null || Math.abs(targetAngle - orbit) < 0.001
+      ? targetAngle
+      : orbit + (targetAngle - orbit) * (1 - Math.exp(-dt * 7));
+  const close = page === "garage" && inspect ? 1 : 0;
+  zoom =
+    reduce.matches || Math.abs(close - zoom) < 0.001
+      ? close
+      : zoom + (close - zoom) * (1 - Math.exp(-dt * 7));
+  const view = [
+    zoom,
+    orbit,
+    save.paint,
+    save.kit,
+    innerWidth,
+    innerHeight,
+  ].join(",");
+  if (!paused && (playing || previousView !== view))
+    render(sim, id, orbit, palette, dt, reduce.matches, save.kit, zoom);
+  previousView = playing ? "" : view;
+  frame = requestAnimationFrame(loop);
+}
+canvas.addEventListener("webglcontextlost", () => {
+  cancelAnimationFrame(frame);
+  pause();
+  modal("Graphics interrupted", btn("reload", "Reload"));
+  screen.onclick = () => location.reload();
+});
+world(canvas)
+  .then((draw) => {
+    render = draw;
+    menu(
+      new URLSearchParams(location.search).get("garage") === "1"
+        ? "garage"
+        : "home",
+    );
+    loop(performance.now());
+  })
+  .catch((err) => {
+    console.error(err);
+    modal(
+      "Could not load 3D",
+      "<p>Check WebGL 2 and reload.</p>" + btn("reload", "Retry"),
+    );
+    screen.onclick = () => location.reload();
+  });

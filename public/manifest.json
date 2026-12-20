@@ -1,7 +1,7 @@
 {
   "name": "NitroClash",
   "short_name": "NitroClash",
-  "description": "Post-Apocalyptic NFT Racing",
+  "description": "Arcade Combat Racing",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

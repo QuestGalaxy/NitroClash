@@ -1,0 +1,6 @@
+game/
+art-source/
+design/
+preview/
+.ruff_cache/
+PLAYTEST.md

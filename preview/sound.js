@@ -1,0 +1,92 @@
+// Adaptive rhythm and vehicle pass-bys share one muted bus.
+// Notes are scheduled on simulation beats so pausing never builds a queue.
+export function soundtrack(ctx, buffer) {
+  const bus = ctx.createGain();
+  bus.gain.value = 0;
+  bus.connect(ctx.destination);
+  const filter = ctx.createBiquadFilter();
+  filter.type = "highpass";
+  filter.frequency.value = 580;
+  const rush = ctx.createBufferSource(),
+    air = ctx.createGain();
+  rush.buffer = buffer;
+  rush.loop = true;
+  air.gain.value = 0;
+  rush.connect(filter).connect(air).connect(bus);
+  rush.start();
+  let beat = -1,
+    gear = 1;
+  const pan = ctx.createStereoPanner?.();
+  const rival = ctx.createOscillator(),
+    volume = ctx.createGain();
+  rival.type = "triangle";
+  volume.gain.value = 0;
+  rival.connect(volume);
+  if (pan) volume.connect(pan).connect(bus);
+  else volume.connect(bus);
+  rival.start();
+  function voice(hz, end, duration, level, type) {
+    const o = ctx.createOscillator(),
+      v = ctx.createGain(),
+      t = ctx.currentTime;
+    o.type = type;
+    o.frequency.value = hz;
+    o.frequency.setValueAtTime(hz, t);
+    o.frequency.exponentialRampToValueAtTime(end, t + duration);
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(level, t + 0.006);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    o.connect(v).connect(bus);
+    o.start();
+    o.stop(t + duration);
+  }
+  return (g, c, muted) => {
+    const t = ctx.currentTime;
+    const enabled = g && c && !muted && !c.dead && g.t >= 0;
+    bus.gain.setTargetAtTime(enabled ? 0.65 : 0, t, 0.035);
+    if (!enabled) {
+      beat = -1;
+      return;
+    }
+    air.gain.setTargetAtTime(
+      0.12 * (Math.abs(c.v) / 70) ** 2 + 0.016 * c.stage,
+      t,
+      0.14,
+    );
+    let nearest = 34,
+      other,
+      side = 0;
+    for (const r of g.cars) {
+      if (r === c || r.dead || r.finished) continue;
+      const x = r.x - c.x,
+        z = r.z - c.z,
+        d = Math.hypot(x, z);
+      if (d < nearest) {
+        nearest = d;
+        other = r;
+        side = (z * Math.cos(c.h) - x * Math.sin(c.h)) / Math.max(1, d);
+      }
+    }
+    if (pan) pan.pan.setTargetAtTime(side, t, 0.07);
+    volume.gain.setTargetAtTime(
+      other ? 0.074 * (1 - nearest / 34) ** 2 : 0,
+      t,
+      0.06,
+    );
+    if (other)
+      rival.frequency.setTargetAtTime(69 + Math.abs(other.v) * 1.42, t, 0.045);
+    if (gear !== c.gear) {
+      voice(145, 39, 0.09, 0.048, "triangle");
+      gear = c.gear;
+    }
+    const i = Math.floor(g.t * (g.race ? 4.4 : 4));
+    if (i === beat) return;
+    beat = i;
+    if (i % 2 === 0) voice(144, 39, 0.21, 0.082, "sine");
+    const root = [55, 55, 65.406, 49][(i >> 3) % 4];
+    if (i % 4 === 0 || i % 8 === 3 || c.boost)
+      voice(root * (i % 2 ? 2 : 1), root, 0.21, 0.029, "triangle");
+    if (c.boost || c.drift || c.hp < 28)
+      voice(440 * (i % 2 ? 1 : 1.5), 110, 0.046, 0.011, "square");
+  };
+}

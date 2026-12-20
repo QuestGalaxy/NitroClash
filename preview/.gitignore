@@ -1,0 +1,7 @@
+/dist
+/test-results
+/node_modules/
+
+/dist-public
+/.web-assets
+/.vercel

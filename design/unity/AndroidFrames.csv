@@ -1,0 +1,17 @@
+run,stage,frames,mean_ms,p95_ms,next_render_scale,next_tier
+before,SkullPass,11,253.0,350.0,0.92,0
+before,SkullPass,10,266.7,600.0,0.84,0
+before,SkullPass,10,256.7,550.0,0.76,0
+before,SkullPass,12,222.2,516.7,0.72,0
+before,SkullPass,12,218.1,516.7,0.72,0
+before,SkullPass,12,213.9,400.0,0.72,0
+before,DustCity,13,197.4,266.7,0.92,0
+before,DustCity,15,173.3,250.0,0.84,0
+after,SkullPass,10,253.3,316.7,0.92,1
+after,SkullPass,12,225.0,550.0,0.84,2
+after,SkullPass,19,134.2,733.3,0.76,2
+after,SkullPass,37,68.0,116.7,0.72,2
+after,SkullPass,37,68.0,100.0,0.72,2
+after,SkullPass,42,61.1,100.0,0.72,2
+after,DustCity,13,192.3,283.3,0.92,1
+after,DustCity,20,131.7,183.3,0.84,2

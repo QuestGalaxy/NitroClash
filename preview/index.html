@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <link rel="icon" href="data:," />
+    <title>NitroClash • Motor Club</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <canvas
+      id="view"
+      role="img"
+      aria-label="Havoc 3D vehicle and driving view"
+    ></canvas>
+    <main id="screen"><h1>STARTING ENGINES…</h1></main>
+    <div id="hud" hidden>
+      <div class="line">
+        <div class="slab">
+          <strong id="place"></strong><span id="lap"></span>
+        </div>
+        <div class="actions">
+          <canvas
+            width="150"
+            height="108"
+            id="radar"
+            aria-label="Radar"
+          ></canvas
+          ><button aria-label="Pause" id="pause">
+            <i data-lucide="pause"></i>
+          </button>
+        </div>
+      </div>
+      <div id="lock" hidden></div>
+      <div id="gridTitle" hidden></div>
+      <div id="notice"></div>
+      <div
+        class="drive left"
+        id="steering"
+        role="slider"
+        tabindex="0"
+        aria-label="Steer left or right with the joystick or arrow keys"
+        aria-valuemin="-100"
+        aria-valuemax="100"
+        aria-valuenow="0"
+      >
+        <i data-lucide="chevron-left"></i><i data-lucide="chevron-right"></i>
+        <span aria-hidden="true"></span>
+      </div>
+      <div id="threat" role="status" hidden>Missile lock</div>
+      <div id="meters" class="slab">
+        <span id="speed"></span>
+        <div><b id="nitro"></b></div>
+        <div><b id="health"></b></div>
+      </div>
+      <button id="weapon" aria-label="Switch weapon" aria-keyshortcuts="Q">
+        GUN ›
+      </button>
+      <div class="drive right">
+        <button aria-label="Brake or reverse" data-code="ArrowDown">
+          <i data-lucide="octagon-minus"></i></button
+        ><button aria-label="Drift" data-code="ShiftLeft">
+          <i data-lucide="wind"></i></button
+        ><button aria-label="Nitro" data-code="Space">
+          <i data-lucide="zap"></i></button
+        ><button aria-label="Fire" data-code="KeyF">
+          <i data-lucide="rocket"></i>
+        </button>
+      </div>
+    </div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

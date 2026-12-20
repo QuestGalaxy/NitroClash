@@ -1,0 +1,125 @@
+# NitroClash · İlk sürüş
+
+Mevcut Next.js tanıtım sitesi bağımsız çalışır. Oynanabilir sürüm `preview/` içinde WebGL 2 ile çalışıyor. Unity sürümünde iki tek oyunculu mod, yedi bot ve dokunmatik kontroller bulunur. Tarayıcı görüntüleri Unity çıktısı değildir.
+
+## HAVOC Mk III
+
+[Sesli oynanış kaydı](design/unity/HavocMkIII.mp4) Skull Pass ve Dust City’yi aynı videoda gösterir. [Test raporunda](design/unity/README.md) Android ölçümleri ve iki sürüm arasındaki farklar yer alır.
+
+- Unity garajında gövde rengini seçin. Inspect düğmesi kamerayı yaklaştırır. Aracı sürükleyerek farklı açılardan inceleyin. Renk sonraki oturum için kaydedilir.
+- Dört tekerleğin temas noktaları ayrı hesaplanır. İki tekerlek asfalttayken diğer ikisini kuma geçirin. Tutuş kademeli değişir. Virajlarda bordür üzerinden geçişi ve rampada havadayken azalan dönüşü deneyin.
+- Rakiplerin ateş hattından kaçın. Füze kilidi uyarısı geldiğinde yön değiştirin. Mayın döşeyen rakibin arkasına yaklaşırken çizgi değiştirin. Yüksek kapanma hızında darbeler hasar verir. Son darbeyle yapılan elemelerde Takedown yazısı görünür.
+- Dust City’de soğutma tanklarını, antenleri, güneş panellerini ve yük konteynerlerini kullanarak yön bulun. Yol kenarlarındaki variller çarpınca parçalanır ve yeni maçta geri gelir.
+
+## Canlı web sürümü
+
+- [Ana sayfa](https://nitroclash.net/) kökteki Next.js projesinden yayınlanır. Vercel proje adı `nitro-clash`. Önceki koleksiyon sayfası `/club` altında.
+- [Oyun](https://play.nitroclash.net/) ayrı bir statik Vercel projesidir. Proje adı `nitroclash-play`. `preview/` içinde `npm ci`, `npm test` ve `npm run build:public` çalıştırın. Yalnızca `dist-public/` içindeki statik çıktıyı yayınlayın. Bu derleme doku dosyalarını WebP'ye dönüştürür, kaynak PNG'leri korur ve LAN düğmesini gizler.
+- `?mode=deathmatch` ve `?mode=race` ilgili modu seçer. `?garage=1` garajı açar. İlerleme tarayıcıda ve kullanılan alan adında kalır. Genel sürümde rakipler bottur.
+- Yerel ağ testi için aşağıdaki standart derlemeyi kullanın. `npm run verify` yerel sunucunun LAN desteğini gerektirir.
+
+## Önizlemeyi başlatma
+
+Node 24 ile repo kökünden çalıştırın.
+
+```sh
+cd preview
+npm ci
+npm run build
+npm start
+```
+
+[Tarayıcıda aç](http://127.0.0.1:4187). Aynı güvenilir yerel ağdaki başka cihazlarla oynamak için son komut yerine `HOST=0.0.0.0 npm start` çalıştırın. Telefonda Mac'in yerel IP adresini ve 4187 portunu kullanın. Vite geliştirme sunucusu yalnızca tek oyuncu içindir.
+
+- **Play** ile tek başına oynanır. **LAN** aynı modu seçmiş en fazla dört tarayıcıyı tek odada birleştirir. İlk katılan yarışı başlatır. Sekiz araçlık kadroyu botlar tamamlar. Yarış sürerken yeni oyuncu katılamaz. Eşli oyunda duraklatma sadece yerel kontrolleri bırakır.
+- Otomatik gaz açık. A/D veya yön tuşları direksiyon, aşağı ok ya da S fren, Shift drift, boşluk nitro, F ateş, Q sonraki silah, 1–4 doğrudan silah seçimi, Esc duraklatma. Ekranda solda tek bir analog joystick, sağda sırasıyla fren, drift, nitro ve ateş bulunur.
+- **Skull Pass** üç turdan oluşur. Direksiyon gövdeyi pistin doğrultusuna göre döndürür. Kayma sırasında tekerleklerin tutunması gecikir. Virajın dışına savrulmayı direksiyonla dengeleyin. Mavi kristal nitro, yeşil kristal tamir ve kısa koruma verir.
+- **Dust City** sınırları belli serbest sürüş arenasıdır. İlk 10 eleme veya 150 saniye sonunda en yüksek skor kazanır. Freni basılı tutarak geri gidin. Binalar ateşi engeller.
+- Garajda aracı sürükleyin. Body Kits altında Havoc, Bastion ve Surge aynı şasinin farklı güç, zırh ve hız ayarlarıdır. Yükseltme tek oyuncuda motor ve silahı birlikte geliştirir. Boyalar, puan ve jetonlar tarayıcıda ilgili adresin yerel depolamasına yazılır. Gerçek ödeme ve sunucuda hesap yoktur.
+
+## HAVOC sürüşü ve silahlar
+
+Sol joystick yatay hareketi okur. İlk %9 merkezde kalır. Drift tuşuna basarken viraja girin. Kayma sürdükçe çarpan x6 seviyesine kadar artar ve nitro daha hızlı dolar. Yön değiştirmek için 0,65 saniyeniz var. Darbe zinciri keser. Dust City'de asfalt dışına çıkınca hız, yol tutuşu ve lastik sesi değişir.
+
+Skull Pass’te öndeki hareketli aracı 5–26 metre geriden aynı çizgide takip edin. İki araç da 65 km/sa üzerinde giderken **SLIPSTREAM** göstergesi yanar. Nitro kullanmıyorken depoya saniyede 7 ek birim gelir. Virajda 0,42 saniyeden uzun süre kontrollü kayın, ardından fren yapmadan drift tuşunu bırakın. **DRIFT BOOST** kısa süreli hız kazandırır. Nitro düğmesini basılı tutarsanız 0,55 ve 1,25 saniyede ikinci ve üçüncü kademeye geçersiniz. Hızın yanındaki sayı vitestir.
+
+Sağdaki ateş düğmesinin üstünde silah adı ve kalan bekleme süresi görünür. Ada dokunarak sıradaki silaha geçin. Her silah ayrı dolar.
+
+| Tuş | Silah | Etki | Bekleme |
+| --- | --- | --- | --- |
+| 1 | GUN | Hedefe seri atış | Unity 0,23 sn, tarayıcıda kite göre 0,19–0,41 sn |
+| 2 | ROCKET | Kilitli hedefi takip eder. Hedef yoksa düz gider. Patlama yakın araçlara da hasar verir. | 2,3 sn |
+| 3 | MINE | Arkaya bırakılır, 0,2 sn sonra etkinleşir, 10 sn içinde kaybolur. | 3,5 sn |
+| 4 | EMP | 32 metre içindeki görüş hattında kalan rakipleri 2,4 sn yavaşlatır ve ateşlerini keser. | 6 sn |
+
+Süspansiyon ve gövde hareketi yay ve sönümleme ile modellenir. Hasar arttıkça gövde ezilir, cam çatlar ve iki arka zırh parçası kademeli olarak ayrılır. Tamir gövdeyi can seviyesine göre yeniler. Yeniden doğuş hasarı tamamen temizler. Unity duraklatma ekranında titreşim kapatılabilir. Tarayıcı titreşimi cihaz ve tarayıcı desteğine bağlıdır, hareket azaltma tercihi açıksa devre dışı kalır.
+
+## Doğrulama
+
+`preview` dizininde `npm test` simülasyonu denetler. Çalışan yerel sunucuda `npm run verify` iki Chromium oturumuyla LAN yarışını, mobil ölçüleri ve menüleri sınar. `npm run finish` boş bir Deathmatch odasında tam maç oynatır ve ödülün sayfa yenilemesinden sonra kaldığını kontrol eder. Statik paket için ayrıca `npm run build:public` ve `npm run verify:public` çalıştırın. Tarayıcı testleri `design/playtest/` altına ekran görüntüleri yazar. Playwright Chromium kurulumu veya `CHROME_PATH` ile belirtilmiş bir Chromium çalıştırılabilir dosyası gerekir.
+
+## Üç boyutlu varlıklar
+
+- Blender 5.3 kaynak modeli `art-source/blender/Havoc.blend`. Tekerlek merkezleri arası mesafe 2,86 metre. +X ileri, +Z yukarı. Chassis, Turret, FrontLeft, FrontRight, RearLeft ve RearRight ayrı mesh'lerdir.
+- GLB dosyaları `preview/public/`, FBX dosyaları `game/NitroClash/Assets/Art/Havoc/` altında. Havoc, Havoc1 ve Havoc2 sırasıyla 149.028, 67.055 ve 14.898 üçgen içerir. Tarayıcı masaüstünde garaj için yüksek, dokunmatik cihazda garaj ve oyuncunun yarışı için orta, rakipler için düşük detay kullanır.
+- `blender -b --factory-startup --python-exit-code 1 -P art-source/blender/verify.py` FBX dosyalarını geri okuyarak denetler. Aynı komutta `havoc.py` çalıştırmak kaynak modeli, stüdyo render'larını ve dışa aktarımları yeniden üretir. Elle yapılan değişiklikleri önce ayrı bir dosyaya kaydedin.
+- Garaj zemini ve arka planı sabit görsel, araç gerçek zamanlı 3D. Pist ve arena gerçek zamanlı geometri, uzak gökyüzü panoramadır.
+
+## HAVOC ve Unity
+
+Unity Hub üzerinden `game/NitroClash` klasörünü Unity 6000.7.1f1 ile açın. URP 17.7.0 kullanılır. Başlangıç sahnesi `Assets/Driving/SkullPass.unity`. Play ile garaj açılır. Modu seçmeden aracı sürükleyerek döndürebilirsiniz. A/D veya yön tuşları direksiyon, S veya aşağı ok fren, Shift drift, boşluk nitro, F ateş ve Esc duraklatma için kullanılır. Telefonda yatay oynanır. Soldaki joystick’i yatay sürükleyin. Merkezdeki %9 boşluk küçük titreşimleri filtreler. Kenara yaklaştıkça dönüş artar. Bırakınca direksiyon girdisi sıfırlanır. Başka bir parmakla aynı anda drift, nitro veya ateş kullanılabilir.
+
+Skull Pass üç turluk yarış, Dust City ise rampalı ve sokaklı bir arenadır. Deathmatch 10 elemede veya 150 saniyede biter. Mavi kutular nitro ve yeşil kutular tamir verir. İki modda yedi bot, hedefe yönelen silah, hasar ve yeniden doğma vardır. LAN, kayıtlı yükseltmeler, gövde kitleri, çarpışma deformasyonu ve devrilen variller yalnızca tarayıcı sürümündedir.
+
+`preview` içinde `npm run track` merkez çizgisini, `npm run stages` ise WebGL haritalarını, tabela ve şerit dokularını Unity için dışa aktarır. İkinci komut Playwright Chromium gerektirir. Her iki motor rota ve ortam geometrisini paylaşır. Oyun simülasyonları ayrıdır. Unity her bölgeyi ilk girişte malzemeye ve konuma göre gruplar. Blender kaynaklarındaki cam, kokpit, jant, difüzör ve kule hareket noktaları üç detay seviyesinde dışa aktarılır.
+
+### Derlemeler
+
+Depo kökünden, Unity projesi editörde kapalıyken çalıştırın. Hedef platformun modülü gerekir.
+
+```sh
+UNITY=/Applications/Unity/Hub/Editor/6000.7.1f1/Unity.app/Contents/MacOS/Unity
+"$UNITY" -batchmode -quit -projectPath "$PWD/game/NitroClash" -buildTarget StandaloneOSX -executeMethod NitroBuild.Mac
+"$UNITY" -batchmode -quit -projectPath "$PWD/game/NitroClash" -buildTarget Android -executeMethod NitroBuild.Android
+"$UNITY" -batchmode -quit -projectPath "$PWD/game/NitroClash" -buildTarget iOS -executeMethod NitroBuild.IOS
+```
+
+Çıktılar yerel `game/NitroClash/Builds/` klasöründe tutulur ve Git'e dahil edilmez. Mac uygulaması `NitroClash.app`, ARM64 Android test paketi `NitroClash.apk`, Xcode projesi `iOS/Unity-iPhone.xcodeproj` altındadır. Android paketi test anahtarıyla imzalanır. iOS cihazında çalıştırmak için Apple imzalaması gerekir. Bu makinedeki imzasız iOS derlemesi `iOS-unsigned/NitroClash.app` altındadır.
+
+### Kontrol
+
+```sh
+PLAYER=game/NitroClash/Builds/NitroClash.app/Contents/MacOS/NitroClash
+"$PLAYER" -batchmode -nitroSmoke -logFile /tmp/nitro-smoke.log
+"$PLAYER" -screen-fullscreen 0 -screen-width 1280 -screen-height 640 -nitroReview -logFile /tmp/nitro-review.log
+```
+
+İlk kontrol roket, mayın, EMP ve gövde onarımını sınar, iki modda simülasyonu bitişe taşır ve `NITRO FINISHED` satırlarını yazar. İkinci kontrol garaj, kalkış, yarış, patlama, şehir ve drift için altı kare kaydeder ve konumlarını `NITRO CHECK` satırlarında gösterir. Son incelemenin görüntüleri `design/unity` ve `design/playtest` altındadır.
+
+## Yarış açılışı ve görsel efektler
+
+Mevcut üç saniyelik geri sayımda kamera HAVOC’un yanından takip konumuna geçer. Web sürümünde sistemin hareket azaltma ayarı açıksa takip konumu sabit kalır. Geri sayım maçın simülasyon saatini kullanır.
+
+Skull Pass işaretleri ve Dust City elektrik hatları ile su kuleleri `preview/scenery.js` içinde tanımlıdır. Geometriyi değiştirdikten sonra `preview` içinde `npm run stages` ile iki Unity sahnesinin verilerini güncelleyin. Araç boyası, görüş açısına göre panorama dokusundan yansıma örnekler. Yakındaki araçların ve binaların birebir yansıması hesaplanmaz. Unity'de aynı anda altı patlama tek dinamik mesh üzerinde çizilir. Patlama ışığı ve nitro parlaması için yerel aydınlatma hesaplanır.
+
+[Skull Pass klibi](design/unity/SkullPass.mp4) Unity macOS oynatıcısının otomatik sürüş kaydıdır. Sessizdir. Sabit simülasyon adımı kullanır, cihazın gerçek kare hızını göstermez. Tekrar üretmek için yukarıdaki oynatıcıyı `-nitroReview` yerine `-nitroFilm` ile açın. Uygulamanın kalıcı veri klasöründeki `Film` altında 0000–0239 numaralı JPEG kareleri yenilenir. Bunları 30 kare/sn ile birleştirin.
+
+## Üretim öncesinde
+
+Fiziksel telefonlarda kare süresi, termal davranış ve bellek ölçülmedi. 60 FPS bir hedeftir. Unity garajındaki arka plan ve uzak gökyüzü sabit görsellerdir. Tüm rakipler aynı araç ailesini kullanır. Açık dünya akışı, internet üzerinden eşleşme, hesaplar, gerçek ödeme ve mağaza yayını yoktur.
+
+
+## İki modlu sesli kayıt
+
+macOS oynatıcısında `-nitroReel` geçici bir otomatik sürüş başlatır. 36. saniyede Dust City’ye geçer. Unity’nin ürettiği 1.800 kareyi ve stereo sesi birleştirmek için aşağıdaki komutları kullanın. Önceki aynı isimli kareler ve ses yenilenir. Ses açık olmalıdır. Günlükte `NITRO AUDIO 48000 Stereo` görüldüğünde örnek hızını 48000 seçin. Kayıt için gerçek zamanlı cihaz performansı gerekmez.
+
+```sh
+PLAYER=game/NitroClash/Builds/NitroClash.app/Contents/MacOS/NitroClash
+"$PLAYER" -screen-fullscreen 0 -screen-width 1280 -screen-height 640 -nitroReel -logFile /tmp/nitro-reel.log
+REEL="$HOME/Library/Application Support/QuestGalaxy/NitroClash/Reel"
+ffmpeg -framerate 30 -i "$REEL/%04d.jpg" -f f32le -ar 48000 -ac 2 -i "$REEL/mix.f32" -frames:v 1800 -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart design/unity/HavocMkIII.mp4
+```
+
+## Önceki Skull Pass sürüş kaydı
+
+[HAVOC ile 60 saniyelik sürüş](design/unity/Havoc3.mp4) Unity macOS oyuncusundan alınmış sessiz kayıttır. Yeniden üretmek için uygulamayı `-nitroLap` ile başlatın. Bu seçenek `Film` klasöründeki 0000–1799 numaralı JPEG dosyalarını yeniler. Kareleri saniyede 30 kare hızında birleştirin. Kayıt, gerçek cihaz hızını ölçmez.
