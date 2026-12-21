@@ -1,4 +1,4 @@
-import { point, length, jump } from "./sim.js";
+import { point, length, jump as port, ridge } from "./sim.js";
 
 // Use the same instanced boxes in WebGL and in the Unity stage bake.
 export function roadside(add, cube, race, rock) {
@@ -20,52 +20,74 @@ export function roadside(add, cube, race, rock) {
     }
     // Port-side jump. Follow the centre line in short sections so the lip
     // stays aligned with the physics even on the curved approach.
-    const slope = jump.rise / jump.span;
-    for (let k = 0; k < jump.span; k++) {
-      const d = jump.start + k + 0.5,
-        y = slope * (k + 0.5);
-      detail(
-        d,
-        jump.lane,
-        y - 0.1,
-        1.07,
-        0.2,
-        2 * jump.halfWidth,
-        "#273343",
-        false,
-        Math.atan(slope),
-      );
-      for (const side of [-1, 1]) {
+    for (const jump of [port, ridge]) {
+      const slope = jump.rise / jump.span;
+      for (let k = 0; k < jump.span; k++) {
+        const d = jump.start + k + 0.5,
+          y = slope * (k + 0.5);
         detail(
           d,
-          jump.lane + side * 2.86,
-          y + 0.022,
-          1.06,
-          0.04,
-          0.22,
-          "#35faff",
-          true,
+          jump.lane,
+          y - 0.1,
+          1.07,
+          0.2,
+          2 * jump.halfWidth,
+          "#273343",
+          false,
           Math.atan(slope),
         );
-        detail(d, jump.lane + side * 2.88, y * 0.5, 1.03, y, 0.13, "#302739");
+        for (const side of [-1, 1]) {
+          detail(
+            d,
+            jump.lane + side * 2.86,
+            y + 0.022,
+            1.06,
+            0.04,
+            0.22,
+            "#35faff",
+            true,
+            Math.atan(slope),
+          );
+          detail(d, jump.lane + side * 2.88, y * 0.5, 1.03, y, 0.13, "#302739");
+        }
+      }
+      for (const offset of [-12, -8, -4, 2, 5, 8])
+        for (let i = 0; i < 10; i++)
+          for (const side of [-1, 1]) {
+            const s = offset - i * 0.12;
+            detail(
+              jump.start + s,
+              jump.lane + side * i * 0.19,
+              Math.max(0, s * slope) + 0.046,
+              0.57,
+              0.035,
+              0.24,
+              "#76faff",
+              true,
+              offset > 0 ? Math.atan(slope) : 0,
+            );
+          }
+    }
+    // Riveted launch gantries frame the high line and keep the bypass open.
+    for (let d = 704; d <= 764; d += 15) {
+      for (const side of [-1, 1]) {
+        detail(d, side * 10.7, 6, 0.82, 12, 1.1, "#382937");
+        for (const y of [3, 6, 9])
+          detail(d, side * 10.7, y, 0.94, 0.48, 1.24, "#ffad29", true);
+        detail(d, side * 6, 11.2, 0.68, 0.16, 6, "#ffc752", true);
+      }
+      detail(d, 0, 12, 0.96, 1.15, 23, "#362834");
+      detail(d, 0, 12.6, 0.8, 0.18, 23, "#aa5732");
+    }
+    for (const side of [-1, 1]) {
+      detail(752, side * 6, 15.6, 1.1, 8.4, 8.4, "#221c2b");
+      detail(751.24, side * 6, 15.6, 0.56, 1.44, 1.44, "#d87436");
+      detail(750.89, side * 6, 15.6, 0.2, 0.62, 0.62, "#ff9e19", true);
+      for (const edge of [-1, 1]) {
+        detail(751.6, side * 6 + edge * 4.25, 15.6, 1.1, 8.8, 0.48, "#725255");
+        detail(751.6, side * 6, 15.6 + edge * 4.25, 1.1, 0.48, 8.8, "#725255");
       }
     }
-    for (const offset of [-12, -8, -4, 2, 5, 8])
-      for (let i = 0; i < 10; i++)
-        for (const side of [-1, 1]) {
-          const s = offset - i * 0.12;
-          detail(
-            jump.start + s,
-            jump.lane + side * i * 0.19,
-            Math.max(0, s * slope) + 0.046,
-            0.57,
-            0.035,
-            0.24,
-            "#76faff",
-            true,
-            offset > 0 ? Math.atan(slope) : 0,
-          );
-        }
     // Closed ribbed service duct with recessed amber lamps and cool service rails.
     for (let d = 151; d < 204; d += 4)
       for (const side of [-1, 1]) {
@@ -188,7 +210,7 @@ export function roadside(add, cube, race, rock) {
       detail(d, -13, 7.61, 3.9, 0.19, 0.21, "#86706a", false, 0.48);
     }
     // Foundry crossing. Bright pipe collars mark the approach to each overhead span.
-    for (const d of [368, 395, 784]) {
+    for (const d of [368, 395, 887]) {
       for (const side of [-1, 1]) {
         detail(d, side * 12.7, 5, 2, 10, 1.65, "#392c37");
         for (let i = 0; i < 4; i++)

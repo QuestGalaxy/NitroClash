@@ -153,6 +153,7 @@ public sealed partial class NitroDrive : MonoBehaviour
     class Rival
     {
         public Transform root;
+        public Renderer[] bodyParts;
         public float line, pace, sideSpeed, reserve;
         public bool push, armedPower;
         public Flight jump;
@@ -185,7 +186,7 @@ public sealed partial class NitroDrive : MonoBehaviour
             }
             var frame = new GameObject("Rival " + i).transform;
             bot.SetParent(frame, true);
-            rivals.Add(new Rival { root = frame });
+            rivals.Add(new Rival { root = frame, bodyParts = bot.GetComponentsInChildren<Renderer>(true) });
         }
         PrepareHud();
         PrepareEffects();
@@ -340,10 +341,12 @@ public sealed partial class NitroDrive : MonoBehaviour
     void Launch(bool circuit, bool pure = false)
     {
         Menu();
+        takedownTime = -10;
         pureRace = pure;
         race = circuit;
         stage = stages[race ? 0 : 1];
         stage.Construct();
+        if (race) ResetBarriers();
         Shader.SetGlobalTexture("_Landscape", stage.panorama);
         stage.gameObject.SetActive(true);
         RenderSettings.fog = true;
@@ -576,6 +579,7 @@ public sealed partial class NitroDrive : MonoBehaviour
         Transmission(dt, boost);
         fuel = Mathf.Clamp(fuel + dt * (boost ? -35 : (inWake ? 7 : 0) + (nitro ? 0 : 2.5f)), 0, 100);
         ContactPatch(dt);
+        if(speed>9 && height<.15f) dust=Mathf.Clamp01(dust+dt*(.003f+.28f*(1-tyreGrip)+(drift?.028f:0)));
         float target = brake ? (race ? 8 : -10)
                              : (race ? 49 : 32) + (boost       ? 15 + 3 * boostStage
                                                    : drift     ? -6
@@ -592,7 +596,7 @@ public sealed partial class NitroDrive : MonoBehaviour
         longLoad = Mathf.Lerp(longLoad, (speed - before) / dt * .009f, dt * 9);
         Debris(dt);
         float assist = .38f * Mathf.Clamp01((Mathf.Abs(speed) - 20) / 46) * (1 - Mathf.Abs(input));
-        steer = Mathf.Lerp(steer, input * (1 - assist), 1 - Mathf.Exp(-dt * (steer * input < 0 ? 16 : 11)));
+        steer = Mathf.Lerp(steer, input * (1 - assist), 1 - Mathf.Exp(-dt * (input*slide<0 && Mathf.Abs(input)>.08f?23:Mathf.Abs(input)<.05f?18:14)));
         brakeHeat = Mathf.Clamp01(brakeHeat + dt * ((brake || drift) && speed > 12 && height < .15f
             ? (brake ? 1.45f : .84f) : -.46f));
         if (palette.TryGetValue("Rotor", out var disc))
@@ -657,15 +661,22 @@ public sealed partial class NitroDrive : MonoBehaviour
         Ride(dt, oldImpact);
         PositionCar();
         Articulate(dt);
+        float focus = Mathf.Sin(Mathf.PI * Mathf.Clamp01((timer - takedownTime) / .48f));
         chase.fieldOfView = Mathf.Lerp(chase.fieldOfView,
-                                       boost       ? 63 + 2 * boostStage
+                                       (boost       ? 64 + 2 * boostStage
                                        : surge > 0 ? 64
-                                                   : 54 + speed * .12f,
-                                       dt * 6);
+                                                   : 54 + Mathf.Abs(speed) * .136f) - focus * 2.2f,
+                                       1-Mathf.Exp(-dt * (boost?8:5)));
         Combat(dt, boost);
         RoadTick(dt);
-        if (race ? distance >= path.length * 3 : timer >= 150 || score >= 10 || rivals.Exists(b => b.kills >= 10))
+        if (race ? distance >= path.length * Laps : timer >= 150 || score >= 10 || rivals.Exists(b => b.kills >= 10))
+        {
             done = true;
+            if (race && !Application.isBatchMode) {
+                string key=pureRace?"V6Pure":"V6Combat";
+                PlayerPrefs.SetFloat(key,Mathf.Min(timer, PlayerPrefs.GetFloat(key,float.MaxValue)));
+            }
+        }
     }
     void PositionCar()
     {
@@ -677,6 +688,7 @@ public sealed partial class NitroDrive : MonoBehaviour
     }
     void LateUpdate()
     {
+        Shader.SetGlobalFloat("_RoadDust",playing?dust:0);
         Shader.SetGlobalMatrix("_BodyFrame", car.worldToLocalMatrix);
         Shader.SetGlobalFloat("_CarWear", playing ? Mathf.Clamp01(wear + 1 - hp * .01f) : 0);
         if (!playing)
@@ -688,24 +700,45 @@ public sealed partial class NitroDrive : MonoBehaviour
         aura.localPosition = new Vector3(0, .059f - height, 0);
         aura.localScale = new Vector3(4.34f, 7.25f, 1);
         var dir = race ? Vector3.Slerp(Quaternion.AngleAxis(roadYaw * Mathf.Rad2Deg, Vector3.up) * Heading(distance),
-                                       Heading(distance + 6 + speed * .19f), drift ? .81f : .7f)
+                                       Heading(distance + 7 + speed * .25f), drift ? .92f : .74f)
                        : Quaternion.Euler(0, heading, 0) * Vector3.forward;
         if (follow == Vector3.zero)
             follow = dir;
         if (!paused && !done)
-            follow = Vector3.Slerp(follow, dir, 1 - Mathf.Exp(-12 * Time.deltaTime));
+        {
+            if (race)
+                for (int i = 0; i < turbines.Length; i++)
+                    turbines[i].Rotate(0, 0, (i == 0 ? -83 : 83) * Time.deltaTime);
+            float k=1-Mathf.Exp(-9*Time.deltaTime);
+            follow = Vector3.Slerp(follow, dir, 1 - Mathf.Exp(-13 * Time.deltaTime));
+            swing=Mathf.Lerp(swing,Mathf.Clamp(slide*(race?(drift?.13f:.057f):.037f),-1.55f,1.55f),k);
+            chaseBank=Mathf.Lerp(chaseBank,steer*(drift?2.1f:.82f),k);
+        }
         dir = follow;
         var pos = car.position +
                   Vector3.Cross(Vector3.up, dir) *
-                      (Mathf.Clamp(slide * .049f, -1, 1) + impact * .16f * Mathf.Sin(timer * 95)) -
-                  dir * (8.5f + Mathf.Max(0, chase.fieldOfView - 60) * .094f) +
-                  Vector3.up * (3.84f - .42f * Mathf.Clamp01(speed / 70) - bounce + impact * .13f * Mathf.Cos(timer * 78) - height * .34f);
+                      (swing + impact * .16f * Mathf.Sin(timer * 95)) -
+                  dir * (8.32f + Mathf.Max(0, chase.fieldOfView - 60) * .085f) +
+                  Vector3.up * (3.96f - .66f * Mathf.Clamp01(speed / 70) - bounce + impact * .13f * Mathf.Cos(timer * 78) - height * .34f);
         if (!race && Blocked(pos))
             pos = Vector3.Lerp(pos, car.position + Vector3.up * 7, .63f);
+        // Avoid rendering through an overtaking vehicle when airborne.
+        Vector3 ray = car.position - pos;
+        float range = ray.magnitude;
+        ray /= Mathf.Max(.01f, range);
+        foreach (var rival in rivals)
+        {
+            var relative = rival.root.position + Vector3.up * 1.2f - pos;
+            float forward = Vector3.Dot(relative, ray);
+            bool obstructs = forward < range - 1.8f && forward > -2.8f &&
+                (relative - ray * forward).sqrMagnitude < 5.3f;
+            foreach (var part in rival.bodyParts)
+                if (part.forceRenderingOff != obstructs) part.forceRenderingOff = obstructs;
+        }
         chase.transform.position = pos;
         chase.transform.LookAt(car.position + dir * 9 + Vector3.up * .12f +
                                car.right * Mathf.Clamp(slide * .073f, -.9f, .9f));
-        chase.transform.Rotate(0, 0, -bank * .32f);
+        chase.transform.Rotate(0, 0, -bank * .22f-chaseBank);
         Cinema();
         stage.Follow(chase.transform.position);
     }

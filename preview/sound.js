@@ -1,4 +1,4 @@
-import { length } from "./sim.js";
+import { length, laps } from "./sim.js";
 // Adaptive rhythm and vehicle pass-bys share one muted bus.
 // Notes are scheduled on simulation beats so pausing never builds a queue.
 export function soundtrack(ctx, buffer) {
@@ -28,7 +28,10 @@ export function soundtrack(ctx, buffer) {
   whine.gain.value = 0;
   spool.connect(whine).connect(bus);
   spool.start();
-  let previousBoost = false;
+  let previousBoost = false,
+    lastPass = -1;
+  // Transients are rate limited even if several rounds cross in the same tick.
+  const heard = new WeakSet();
   let beat = -1,
     gear = 1;
   const pan = ctx.createStereoPanner?.();
@@ -65,6 +68,18 @@ export function soundtrack(ctx, buffer) {
       return;
     }
     const d = c.d % length;
+    if (g.t < lastPass) lastPass = -1;
+    for (const round of g.ordnance) {
+      if (!round.bullet || round.id === c.id || heard.has(round)) continue;
+      const dx = round.x - c.x,
+        dz = round.z - c.z;
+      if (dx * dx + dz * dz > 25) continue;
+      heard.add(round);
+      if (g.t - lastPass > 0.2) {
+        voice(1890, 330, 0.105, 0.023, "sine");
+        lastPass = g.t;
+      }
+    }
     wet.gain.setTargetAtTime(g.race && d > 148 && d < 205 ? 0.58 : 0, t, 0.055);
     spool.frequency.setTargetAtTime(
       375 + Math.abs(c.v) * 7 + c.stage * 176,
@@ -105,11 +120,23 @@ export function soundtrack(ctx, buffer) {
       voice(145, 39, 0.09, 0.048, "triangle");
       gear = c.gear;
     }
+    const finale = g.race ? c.d >= (laps - 1) * length : g.t > 125;
     const i = Math.floor(g.t * (g.race ? 4.4 : 4));
     if (i === beat) return;
     beat = i;
     if (i % 2 === 0) voice(144, 39, 0.21, 0.082, "sine");
     const root = [55, 55, 65.406, 49][(i >> 3) % 4];
+    if (finale) {
+      if (i % 2 === 1)
+        voice(
+          root * [4, 6, 8, 9][(i >> 1) % 4],
+          root * 3,
+          0.155,
+          0.026,
+          "triangle",
+        );
+      if (i % 8 === 7) voice(175, 48, 0.15, 0.078, "sine");
+    }
     if (i % 4 === 0 || i % 8 === 3 || c.boost)
       voice(root * (i % 2 ? 2 : 1), root, 0.21, 0.029, "triangle");
     if (c.boost || c.drift || c.hp < c.maxHp * 0.28)

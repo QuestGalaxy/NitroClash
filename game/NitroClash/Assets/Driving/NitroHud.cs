@@ -156,7 +156,7 @@ public sealed partial class NitroDrive
         var fg = circuit ? ink : Color.white;
         Icon(622, y + 41, 34, circuit ? "Flag" : "Skull", fg);
         Text(new Rect(662, y + 4, 220, 44), circuit ? "COMBAT RACE" : "DEATHMATCH", 34, fg, TextAnchor.MiddleLeft);
-        Text(new Rect(662, y + 42, 237, 31), circuit ? "SKULL PASS    /    3 LAPS" : "DUST CITY    /    10 KO", 17,
+        Text(new Rect(662, y + 42, 237, 31), circuit ? "SKULL PASS    /    4 LAPS" : "DUST CITY    /    10 KO", 17,
              circuit ? ink : gold, TextAnchor.MiddleLeft);
         Icon(894, y + 41, 22, "ChevronRight", fg);
         if (selected)
@@ -194,7 +194,7 @@ public sealed partial class NitroDrive
             Box(new Rect(-500, -500, 1960, 1480), new Color(0, 0, 0, .58f));
             Box(new Rect(265, 78, 430, 366), ink);
             Text(new Rect(265, 102, 430, 74), done ? "FINISH    #" + place : "PAUSED", 52, gold);
-            Text(new Rect(265, 172, 430, 41), (race ? "SKULL PASS" : "DUST CITY") + "    /    " + score + " KO", 23,
+            Text(new Rect(265, 172, 430, 41), race && done ? $"{timer:F2} S    /    BEST {PlayerPrefs.GetFloat(pureRace?"V6Pure":"V6Combat",timer):F2} S" : (race ? "SKULL PASS" : "DUST CITY") + "    /    " + score + " KO", 23,
                  Color.white);
             if (Tap(new Rect(305, 224, 350, 64), done ? "REPLAY" : "RESUME", true, 29))
             {
@@ -219,7 +219,7 @@ public sealed partial class NitroDrive
         Text(new Rect(24, 16, 69, 49), race ? $"{place}/8" : $"{score}/10", 32, gold);
         int left = Mathf.Max(0, Mathf.CeilToInt(150 - Mathf.Max(0, timer)));
         Text(new Rect(89, 16, 72, 49),
-             race ? $"LAP {Mathf.Min(3,1+(int)(distance/path.length))}/3" : $"{left/60:00}:{left%60:00}", 22,
+             race ? $"LAP {Mathf.Min(Laps,1+(int)(distance/path.length))}/{Laps}" : $"{left/60:00}:{left%60:00}", 22,
              Color.white);
         if (!pureRace && timer >= 0)
         {

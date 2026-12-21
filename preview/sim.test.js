@@ -18,7 +18,7 @@ test("loop is closed including negative grid positions", () => {
   assert.deepEqual(point(0), point(length));
   assert.deepEqual(point(-10), point(length - 10));
 });
-test("3 laps, fixed step, no unfinished car ranked ahead of the winner", () => {
+test("4 laps, fixed step, no unfinished car ranked ahead of the winner", () => {
   const g = create();
   for (let i = 0; !g.over && i < 14000; i++) {
     const c = g.cars[0],
@@ -32,7 +32,7 @@ test("3 laps, fixed step, no unfinished car ranked ahead of the winner", () => {
     });
     assert.ok(c.nitro >= 0 && c.nitro <= 100);
   }
-  assert.ok(g.over && g.cars[0].finished > 0 && g.cars[0].d >= length * 3);
+  assert.ok(g.over && g.cars[0].finished > 0 && g.cars[0].d >= length * 4);
   assert.ok(rank(g)[0].finished > 0);
   const t = g.t;
   tick(g);
@@ -552,4 +552,109 @@ test("repair clamps HP, shockwave displaces without damage", () => {
   tick(g, { 0: { use: 1 }, 1: { use: 1 } });
   assert.equal(a.hp, a.maxHp);
   assert.ok(Math.abs(a.h) > 0.3);
+});
+
+import { ridge, gates, laps } from "./sim.js";
+import { chaseCamera, poseBuffer } from "./chase.js";
+import { settle } from "./career.js";
+test("high line clears four metres, left bypass stays grounded", () => {
+  for (const lane of [ridge.lane, -4]) {
+    const g = testGrid(),
+      c = g.cars[0];
+    Object.assign(c, { d: ridge.start - 1, lane, v: 49, nitro: 0 });
+    let peak = 0,
+      kick = 0;
+    for (let i = 0; i < 126; i++) {
+      tick(g);
+      peak = Math.max(peak, c.lift);
+      kick = Math.max(kick, c.kick);
+    }
+    assert.equal(peak > 4, lane > 0);
+    assert.equal(c.cleanLandings, lane > 0 ? 1 : 0);
+    assert.equal(kick > 0, lane > 0);
+  }
+});
+test("final lap gates break once and leave room to pass", () => {
+  for (const [i, gate] of gates.entries())
+    for (const lap of [0, laps - 1])
+      for (const line of [gate.lane, 0]) {
+        const g = testGrid(),
+          c = g.cars[0];
+        Object.assign(c, { lane: line, d: length * lap + gate.d - 0.2, v: 45 });
+        tick(g);
+        const hit = lap === laps - 1 && line !== 0;
+        assert.equal(!!g.broken[i], hit);
+        assert.equal(c.v < 42, hit);
+        if (hit) {
+          c.d -= 0.6;
+          c.v = 45;
+          tick(g);
+          assert.ok(c.v > 44);
+        }
+      }
+});
+test("countersteer arrests lateral motion faster than coasting", () => {
+  const run = (steer) => {
+    const g = testGrid(),
+      c = g.cars[0];
+    Object.assign(c, { slide: 9, yaw: 0.28, steer: 0.8, v: 41 });
+    for (let i = 0; i < 9; i++) tick(g, { 0: { steer, drift: true } });
+    return c.slide;
+  };
+  assert.ok(run(-0.7) < run(0) - 3);
+});
+test("camera corrects across yaw seam, recovers after boost and respects motion preference", () => {
+  const g = duel(22),
+    c = g.cars[0],
+    view = chaseCamera();
+  Object.assign(c, { v: 45, h: 3.13, steer: 0.8, slide: 0.6 });
+  const start = view(g, c, step, false, false);
+  c.h = -3.13;
+  c.boost = true;
+  c.stage = 3;
+  const next = view(g, c, step, false, false);
+  assert.ok(Math.abs(angle(next.heading - start.heading)) < 0.01);
+  let boosted;
+  for (let i = 0; i < 40; i++) boosted = view(g, c, step, false, false);
+  assert.ok(boosted.fov > start.fov + 6 && boosted.radius > start.radius);
+  c.boost = false;
+  for (let i = 0; i < 90; i++) view(g, c, step, false, false);
+  assert.ok(Math.abs(view(g, c, step, false, false).fov - start.fov) < 0.1);
+  const steady = view(g, c, step, true, false);
+  assert.equal(steady.bank, 0);
+  assert.equal(steady.swing, 0);
+  assert.equal(steady.fov, 59);
+});
+test("120 Hz intermediate pose leaves physics and teleports intact", () => {
+  const g = testGrid(),
+    c = g.cars[0],
+    poses = poseBuffer();
+  poses.capture(g);
+  const x = c.x;
+  tick(g);
+  assert.equal(poses.read(g, 0.5).cars[0].x, (x + c.x) / 2);
+  assert.notEqual(x, c.x);
+  c.x = 100;
+  assert.equal(poses.read(g, 0.5).cars[0].x, 100);
+});
+test("licences reward each milestone once and retain faster records", () => {
+  const save = { coins: 0, xp: 0 },
+    g = testGrid(),
+    c = g.cars[0];
+  Object.assign(c, { finished: 100, cleanLandings: 2, perfectDrifts: 3 });
+  assert.equal(settle(save, g, 0, 1).unlocked.length, 4);
+  c.finished = 101;
+  assert.equal(settle(save, g, 0, 1).unlocked.length, 0);
+  assert.equal(save.records.race, 100);
+  g.pure = true;
+  assert.ok(settle(save, g, 0, 1).record);
+});
+import { occludes } from "./chase.js";
+test("airborne chase clears a trailing rival, preserves adjacent lanes and leaders", () => {
+  const cam = { x: -9, y: 7, z: 0 },
+    car = { x: 0, lift: 5, z: 0 };
+  assert.ok(occludes(cam, car, { x: -5, z: 0, lift: 5 }));
+  assert.ok(!occludes(cam, car, { x: -5, z: 3, lift: 5 }));
+  assert.ok(!occludes(cam, car, { x: -5, z: 0, lift: 0 }));
+  assert.ok(!occludes(cam, car, { x: 5, z: 0, lift: 5 }));
 });

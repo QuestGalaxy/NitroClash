@@ -73,6 +73,7 @@ public sealed partial class NitroDrive
     {
         if (!HitRival(i, damage))
             return;
+        takedownTime = timer;
         score++;
         fuel = Mathf.Min(100, fuel + 23);
         if (respawn <= 0)

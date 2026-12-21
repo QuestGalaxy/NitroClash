@@ -2,9 +2,20 @@
 
 Mevcut Next.js tanıtım sitesi bağımsız çalışır. Oynanabilir sürüm `preview/` içinde WebGL 2 ile çalışıyor. Unity sürümünde üç tek oyunculu mod, yedi bot ve dokunmatik kontroller bulunur. Tarayıcı görüntüleri Unity çıktısı değildir.
 
-## V5 · İlk yarış
+## V6 · Sürüş ve kamera
 
-- **Pure Race** ile Skull Pass'te silahsız üç tur atın. Önce drift çıkışlarını ve nitro zamanlamasını deneyin.
+Skull Pass yaklaşık 1,174 km uzunluğunda. Dört tur toplam 4,70 km sürüyor. Yarış çizgisini önce Pure Race'te deneyin.
+
+- İlk rampaya 282. metrede soldan, yüksek rampaya 748. metrede sağdan girin. Her ikisinin yanında düz geçiş var. Havadayken aracı hafifçe düzeltin. Kontrollü iniş 18 nitro ve kısa süreli hızlanma kazandırır.
+- Virajda arka taraf kayarken joystick'i ters yöne kırın. Kontra direksiyon yanal hızı azaltır. Hafif duvar temasının hız kaybını sert çarpmayla karşılaştırın.
+- Son turda 478. metrede solda ve 944. metrede sağda kırılabilir bariyerler çıkar. İlk çarpan araç hızının %10’unu kaybeder ve yolu açar.
+- Web'de **Shop → Career** altında her modun rekorunu ve dört madalyasını görün. Yarışlarda ilk üç, galibiyet, iki temiz iniş ve üç kusursuz drift hedefleri var. Deathmatch’te sürüş hedeflerinin yerini beş ve on eleme alır. Her madalya ilk kazanıldığında 100 jeton ve 50 XP verir. Unity, Combat ve Pure için kişisel yarış sürelerini ayrı tutar.
+- Web'de **Pause → Graphics → Ultra** hız arttıkça kenarlara bulanıklık ekler. Otomatik profilde bu ek çizim yapılmaz. Sistem hareket azaltma tercihi açıksa kamera yatışı ve hız efektleri kapanır. Tek oyuncuda fizik 60 Hz çalışır. Yüksek yenileme hızlarında ara kareler çizilir.
+- Web testinde telefonu yarış sırasında ve garajda çevirin. Joystick ve sağ düğmeler görünür kalmalı. 390 × 844'ten 844 × 390'a geçişi, mağazayı ve kariyer ekranını `npm run verify:public` ile kontrol edin.
+
+## İlk yarış
+
+- **Pure Race** ile Skull Pass'te silahsız dört tur atın. Önce drift çıkışlarını ve nitro zamanlamasını deneyin.
 - **Combat Race** başlangıcında silahlar sekiz saniye kapalıdır. Web sürümünde HAVOC 1000 canla başlar. Altı saniye boyunca hasar almadığınızda canınız %55 seviyesine kadar saniyede 24 puan yenilenir. Yeniden doğduğunuzda dört saniye korunursunuz.
 - **Deathmatch** için Dust City'ye geçin. İlk iki saniyenin ardından silahlar açılır. Binalar görüş hattını keser.
 - Web sürümünde duraklatma menüsünden direksiyon hassasiyetini ve kontrol tarafını seçin. İki parmakla dönerken ateş düğmesini yatay sürükleyin. Parmağı bırakınca namlu ileri döner.
@@ -51,7 +62,7 @@ npm start
 
 - **Play** ile tek başına oynanır. **LAN** aynı modu seçmiş en fazla dört tarayıcıyı tek odada birleştirir. İlk katılan yarışı başlatır. Sekiz araçlık kadroyu botlar tamamlar. Yarış sürerken yeni oyuncu katılamaz. Eşli oyunda duraklatma sadece yerel kontrolleri bırakır.
 - Otomatik gaz açık. A/D veya yön tuşları direksiyon, aşağı ok ya da S fren, Shift drift, boşluk nitro, F ateş, J/L nişan, Q toplanan güç, Esc duraklatma.
-- **Skull Pass** üç turdan oluşur. Direksiyon gövdeyi pistin doğrultusuna göre döndürür. Kayma sırasında tekerleklerin tutunması gecikir. Virajın dışına savrulmayı direksiyonla dengeleyin. Pure Race boyunca sadece nitro toplanır. Combat Race pistinde ayrıca özel güç kutuları bulunur.
+- **Skull Pass** dört turdan oluşur. Direksiyon gövdeyi pistin doğrultusuna göre döndürür. Kayma sırasında tekerleklerin tutunması gecikir. Virajın dışına savrulmayı direksiyonla dengeleyin. Pure Race boyunca sadece nitro toplanır. Combat Race pistinde ayrıca özel güç kutuları bulunur.
 - **Dust City** sınırları belli serbest sürüş arenasıdır. İlk 10 eleme veya 150 saniye sonunda en yüksek skor kazanır. Freni basılı tutarak geri gidin. Binalar ateşi engeller.
 - Garajda aracı sürükleyin. Body Kits altında Havoc, Bastion ve Surge aynı şasinin farklı güç, zırh ve hız ayarlarıdır. Yükseltme tek oyuncuda motor ve silahı birlikte geliştirir. Boyalar, puan ve jetonlar tarayıcıda ilgili adresin yerel depolamasına yazılır. Gerçek ödeme ve sunucuda hesap yoktur.
 
@@ -95,7 +106,7 @@ Süspansiyon ve gövde hareketi yay ve sönümleme ile modellenir. Hasar arttık
 
 Unity Hub üzerinden `game/NitroClash` klasörünü Unity 6000.7.1f1 ile açın. URP 17.7.0 kullanılır. Başlangıç sahnesi `Assets/Driving/SkullPass.unity`. Play ile garaj açılır. Modu seçmeden aracı sürükleyerek döndürebilirsiniz. A/D veya yön tuşları direksiyon, S veya aşağı ok fren, Shift drift, boşluk nitro, F ateş ve Esc duraklatma için kullanılır. Telefonda yatay oynanır. Soldaki joystick’i yatay sürükleyin. Merkezdeki %9 boşluk küçük titreşimleri filtreler. Kenara yaklaştıkça dönüş artar. Bırakınca direksiyon girdisi sıfırlanır. Başka bir parmakla aynı anda drift, nitro veya ateş kullanılabilir.
 
-Skull Pass üç turluk yarış, Dust City ise rampalı ve sokaklı bir arenadır. Deathmatch 10 elemede veya 150 saniyede biter. Mavi kutular nitro ve yeşil kutular tamir verir. Unity sürümünde Pure Race silahsızdır. Diğer iki modda makineli tüfekle nişan alın. Kutulardan roket, mayın veya EMP toplayıp Q ya da güç düğmesiyle kullanın. LAN, kayıtlı yükseltmeler, gövde kitleri, çarpışma deformasyonu ve devrilen variller yalnızca tarayıcı sürümündedir.
+Skull Pass dört turluk yarış, Dust City ise rampalı ve sokaklı bir arenadır. Deathmatch 10 elemede veya 150 saniyede biter. Mavi kutular nitro ve yeşil kutular tamir verir. Unity sürümünde Pure Race silahsızdır. Diğer iki modda makineli tüfekle nişan alın. Kutulardan roket, mayın veya EMP toplayıp Q ya da güç düğmesiyle kullanın. LAN, kayıtlı yükseltmeler, gövde kitleri, çarpışma deformasyonu ve devrilen variller yalnızca tarayıcı sürümündedir.
 
 `preview` içinde `npm run track` merkez çizgisini, `npm run stages` ise WebGL haritalarını, tabela ve şerit dokularını Unity için dışa aktarır. İkinci komut Playwright Chromium gerektirir. Her iki motor rota ve ortam geometrisini paylaşır. Oyun simülasyonları ayrıdır. Unity her bölgeyi ilk girişte malzemeye ve konuma göre gruplar. Blender kaynaklarındaki cam, kokpit, jant, difüzör ve kule hareket noktaları üç detay seviyesinde dışa aktarılır.
 

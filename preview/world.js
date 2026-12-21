@@ -1,3 +1,5 @@
+import { speedLens } from "./lens.js";
+import { chaseCamera, occludes } from "./chase.js";
 import { weather, pavement } from "./surfaces.js";
 import { skyline } from "./district.js";
 import { roadside } from "./scenery.js";
@@ -13,7 +15,16 @@ import {
 import * as T from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { point, buildings, ramps, length, angle, clamp } from "./sim.js";
+import {
+  gates,
+  laps,
+  point,
+  buildings,
+  ramps,
+  length,
+  angle,
+  clamp,
+} from "./sim.js";
 const { sin, cos, PI } = Math;
 const vec = (...v) => new T.Vector3(...v);
 const cube = new T.BoxGeometry(),
@@ -604,6 +615,7 @@ export async function world(canvas) {
       matchMedia("(pointer:coarse)").matches ? 1.4 : 1.75,
     ),
   );
+  const lens = speedLens(renderer);
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(50, 2, 0.1, 1300);
   const pm = new T.PMREMGenerator(renderer),
@@ -922,7 +934,52 @@ export async function world(canvas) {
     part.scale.set(0.19, 0.12, 0.43);
     return { part, side, since: null };
   });
-  let smoothHeading = null;
+  let chase = chaseCamera();
+  // Twin extraction fans sit above the launch lane. Shared geometry keeps this to one draw.
+  const fans = new T.InstancedMesh(
+    cube,
+    new T.MeshStandardMaterial({
+      color: 0xaf7148,
+      metalness: 0.67,
+      roughness: 0.42,
+    }),
+    12,
+  );
+  const hub = point(751.16),
+    blade = new T.Object3D();
+  fans.frustumCulled = false;
+  scene.add(fans);
+  const barrierPaint = texture(256, 96, (ctx, w, h) => {
+    ctx.fillStyle = "#211926";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#ffaf06";
+    for (let i = -1; i < 6; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 64, 0);
+      ctx.lineTo(i * 64 + 31, 0);
+      ctx.lineTo(i * 64 + 72, h);
+      ctx.lineTo(i * 64 + 41, h);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#ff4121";
+    ctx.fillRect(0, 0, w, 13);
+    ctx.fillStyle = "#fff4be";
+    for (let j = 0; j < 8; j++) ctx.fillRect(32 * j, 2, 14, 7);
+  });
+  const barricades = gates.map(({ d, lane }) => {
+    const p = point(d, lane);
+    const m = mesh(
+      scene,
+      cube,
+      new T.MeshBasicMaterial({ map: barrierPaint }),
+      p.x,
+      0.72,
+      p.z,
+    );
+    m.scale.set(0.55, 1.44, 4);
+    m.rotation.y = -p.h;
+    return m;
+  });
   function paintCar(i, color) {
     const t = cars[i].tint;
     t.get("Tangerine").color.set(color);
@@ -992,7 +1049,42 @@ export async function world(canvas) {
     }
     renderer.shadowMap.enabled = !economy;
     const player = g?.cars[id];
+    const lap = g?.race ? ((player.d % length) + length) % length : 0;
     const gallery = !g;
+    fans.visible = !!g?.race && lap > 540 && lap < 763;
+    if (fans.visible) {
+      for (let i = 0; i < 12; i++) {
+        const s = i < 6 ? -1 : 1,
+          theta = ((i % 6) * PI) / 3 + (reduce || economy ? 0 : g.t * 1.45 * s);
+        const offset = s * 6 + cos(theta) * 1.87;
+        blade.position.set(
+          hub.x - sin(hub.h) * offset,
+          15.6 + sin(theta) * 1.87,
+          hub.z + cos(hub.h) * offset,
+        );
+        blade.rotation.set(-theta, -hub.h, 0.22, "YXZ");
+        blade.scale.set(0.14, 0.64, 3.7);
+        blade.updateMatrix();
+        fans.setMatrixAt(i, blade.matrix);
+      }
+      fans.instanceMatrix.needsUpdate = true;
+    }
+    for (const [i, m] of barricades.entries()) {
+      const age = g?.broken[i] ? g.t - g.broken[i] : -1;
+      m.visible =
+        !!g?.race &&
+        player.d >= (laps - 1) * length &&
+        age < (reduce ? 0 : 0.64);
+      if (!m.visible) continue;
+      const t = Math.max(0, age),
+        p = point(gates[i].d, gates[i].lane);
+      m.position.set(
+        p.x + cos(p.h) * t * 11,
+        0.72 + t * 5 - t * t * 12,
+        p.z + sin(p.h) * t * 11,
+      );
+      m.rotation.set(t * 5, -p.h + t * 4, t * 3, "YXZ");
+    }
     Object.assign(
       light.shadow.camera,
       gallery
@@ -1009,19 +1101,24 @@ export async function world(canvas) {
     const px = player?.x || 0,
       pz = player?.z || 0;
 
-    const lap = g?.race ? ((player.d % length) + length) % length : 0;
     const shade = g?.race ? clamp(Math.min(lap - 146, 210 - lap) / 6, 0, 1) : 0;
-    light.intensity = 2.55 - 2.11 * shade;
+    light.intensity = 2.72 - 2.33 * shade;
+    trail.color.setHex(player?.boost ? 0x37cfff : 0xff8c34);
     renderer.toneMappingExposure = gallery
       ? 0.98
       : g.race
         ? 1.02 + shade * 0.23
         : 0.95;
-    rim.intensity += shade * 0.95;
+    const lamp = shade * (reduce ? 0.5 : 0.5 + 0.5 * cos(lap * 0.39));
+    rim.intensity += shade * 0.92 + lamp * 0.66;
+
+    scene.environmentIntensity += lamp * 0.3;
     light.color.lerp(tunnelTint, shade * 0.39);
     light.target.position.set(px, 0, pz);
     light.position.set(px + 34, 54, pz + 34);
-    trail.intensity = player?.boost ? 5 + player.stage * 2 : 6 * shade;
+    trail.intensity = player?.boost
+      ? 5 + player.stage * 2
+      : (4 + lamp * 7) * shade;
     if (player)
       trail.position.set(
         px - 3 * cos(player.h),
@@ -1040,7 +1137,7 @@ export async function world(canvas) {
     landscapes[1].visible = !!g && !g.race;
     if (!g) {
       rim.color.setHex(0xffaf75);
-      smoothHeading = null;
+      chase = chaseCamera();
       const portrait = w / h <= 1.14;
       cam.fov = 36 - zoom * (portrait ? 3 : 5);
       const radius = portrait
@@ -1066,45 +1163,12 @@ export async function world(canvas) {
         h,
       );
     } else {
-      const speedRatio = clamp(player.v / 70, 0, 1);
-      const heading = g.race
-        ? angle(
-            player.h +
-              angle(point(player.d + 6 + player.v * 0.19).h - player.h) *
-                (player.drift ? 0.81 : 0.7),
-          )
-        : player.h;
-      smoothHeading =
-        smoothHeading === null
-          ? heading
-          : smoothHeading +
-            angle(heading - smoothHeading) * (1 - Math.exp(-dt * 12));
-      cam.fov = reduce
-        ? 59
-        : cam.fov +
-          ((player.boost
-            ? 63 + player.stage * 2
-            : player.kick
-              ? 64
-              : 54 + player.v * 0.12) -
-            cam.fov) *
-            (1 - Math.exp(-dt * 6));
-      if (cam.fov < 52) cam.fov = 56;
-      const r = cam.aspect < 1 ? 13 : 8.38 + Math.max(0, cam.fov - 60) * 0.094;
-      const swing = reduce
-        ? 0
-        : clamp(
-            player.slide * (g.race ? (player.drift ? 0.086 : 0.051) : 1.7),
-            -1.34,
-            1.34,
-          );
+      const view = chase(g, player, dt, reduce, cam.aspect < 1);
+      const { heading: smoothHeading, radius: r, swing } = view;
+      cam.fov = view.fov;
       cam.position.set(
         player.x - cos(smoothHeading) * r + sin(smoothHeading) * swing,
-        3.84 +
-          player.lift * 0.7 +
-          (reduce
-            ? 0
-            : player.hit * 0.52 - 0.42 * speedRatio + 0.24 * player.longLoad),
+        view.height,
         player.z - sin(smoothHeading) * r - cos(smoothHeading) * swing,
       );
       if (!g.race)
@@ -1118,20 +1182,16 @@ export async function world(canvas) {
         }
       cam.lookAt(
         player.x + cos(smoothHeading) * 9,
-        0.12 + player.lift * 0.38,
+        0.12 + player.lift * 0.76,
         player.z + sin(smoothHeading) * 9,
       );
       if (!reduce) {
-        cam.rotateZ(
-          player.steer * (player.drift ? 0.039 : 0.017) +
-            player.hit * 0.027 * sin(g.t * 76),
-        );
+        cam.rotateZ(view.bank);
         const shot = g.events.find(
           (e) => e.id === id && e.type === "shot" && g.t - e.t < 0.075,
         );
         if (shot && g.t - shot.t < 0.075)
           cam.rotateX(0.0045 * (1 - (g.t - shot.t) / 0.075));
-        cam.translateX(player.hit * 0.23 * sin(g.t * 91));
       }
       if (!reduce && g.t < 0) {
         const u = T.MathUtils.smoothstep(g.t, -3, -0.18);
@@ -1164,7 +1224,7 @@ export async function world(canvas) {
       sky.material.map = g.race ? skyTex : assets.noon;
       sky.position.y = cam.position.y + (g.race ? -68 : 162);
       fog.color.setHex(g.race ? 0xd76d43 : 0xf6bc85);
-      rim.color.setHex(g.race ? 0xff9946 : 0xffdfb4);
+      rim.color.setHex(g.race ? 0x87bfff : 0xffdfb4);
     }
     cam.updateProjectionMatrix();
     tire(g, player, cam, reduce);
@@ -1181,6 +1241,14 @@ export async function world(canvas) {
           !c.dead &&
           (!c.finished || c === player) &&
           Math.hypot(c.x - player.x, c.z - player.z) < 220;
+      if (
+        a.node.visible &&
+        player &&
+        c !== player &&
+        g.t >= 0 &&
+        occludes(cam.position, player, c)
+      )
+        a.node.visible = false;
       if (!a.node.visible) continue;
       a.catcher.visible = gallery;
       const rotor = a.tint.get("Rotor");
@@ -1203,8 +1271,10 @@ export async function world(canvas) {
         1,
         (c?.dent || 0) + (c ? (1 - c.hp / c.maxHp) * 0.62 : 0),
       );
-      for (const material of a.tint.values())
+      for (const material of a.tint.values()) {
         if (material.userData.damage) material.userData.damage.value = dent;
+        if (material.userData.dust) material.userData.dust.value = c?.dust || 0;
+      }
       for (const [j, wheel] of a.wheels.entries()) {
         wheel.rotation.order = "YXZ";
         wheel.rotation.y = c && j >= 2 ? -c.steer * 0.29 : 0;
@@ -1278,7 +1348,10 @@ export async function world(canvas) {
     for (const [i, m] of flashes.entries()) {
       const e = g?.events[i];
       m.visible =
-        !!e && !["perfect", "close", "landing", "kill", "ram"].includes(e.type);
+        !!e &&
+        !["perfect", "close", "landing", "kill", "ram", "final"].includes(
+          e.type,
+        );
       if (!m.visible) continue;
       const age = g.t - e.t;
       m.children[0].visible = e.type !== "emp";
@@ -1393,6 +1466,10 @@ export async function world(canvas) {
       }
     }
     renderer.render(scene, cam);
+    lens(
+      !!player && !reduce && profile === "Ultra",
+      clamp(((player?.v || 0) - 42) / 27, 0, 1),
+    );
   }
   return render;
 }

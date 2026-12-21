@@ -2,6 +2,66 @@ using UnityEngine;
 
 public sealed partial class NitroDrive
 {
+    const int Laps=4;
+    float swing, chaseBank, dust;
+    readonly GameObject[] barriers=new GameObject[2];
+    readonly float[] gateAt={478,944};
+    bool gatesArmed;
+    float takedownTime;
+    readonly Transform[] turbines = new Transform[2];
+    void MountTurbine(int index)
+    {
+        if (turbines[index]) return;
+        var hub = turbines[index] = new GameObject("Extraction fan").transform;
+        hub.SetParent(stages[0].transform);
+        hub.rotation = Quaternion.LookRotation(Heading(751.16f));
+        hub.position = Sample(751.16f) + hub.right * (index == 0 ? -6 : 6) + Vector3.up * 15.6f;
+        for (int j = 0; j < 3; j++)
+        {
+            var vane = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(vane.GetComponent<Collider>());
+            vane.transform.SetParent(hub, false);
+            vane.transform.localRotation = Quaternion.Euler(12, 0, j * 60);
+            vane.transform.localScale = new Vector3(7.4f, .64f, .14f);
+            vane.GetComponent<Renderer>().sharedMaterial = Surface("Turbine", new Color(.55f, .29f, .11f), .7f);
+        }
+    }
+    void ResetBarriers()
+    {
+        gatesArmed=false;
+        for(int i=0;i<2;i++) {
+            MountTurbine(i);
+            if(!barriers[i]) {
+                var root=barriers[i]=new GameObject("Final lap barrier");
+                root.transform.SetParent(stages[0].transform);
+                root.transform.rotation=Quaternion.LookRotation(Heading(gateAt[i]));
+                root.transform.position=Sample(gateAt[i])+root.transform.right*(i==0?-5:5);
+                for(int j=0;j<8;j++){
+                    var part=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    Destroy(part.GetComponent<Collider>());
+                    part.transform.SetParent(root.transform,false);
+                    part.transform.localPosition=new Vector3((j-3.5f)*.5f,.72f,0);
+                    part.transform.localScale=new Vector3(.5f,1.44f,.55f);
+                    part.GetComponent<Renderer>().sharedMaterial=Surface(j%2==0?"AmberGate":"BlackGate", j%2==0?new Color(1,.34f,.02f):Color.black);
+                }
+            }
+            barriers[i].SetActive(false);
+        }
+    }
+    void GateContact(float from,float to,float lateral,ref float pace)
+    {
+        if(from<(Laps-1)*path.length && to>=(Laps-1)*path.length && !gatesArmed){
+            gatesArmed=true;
+            foreach(var gate in barriers) gate.SetActive(true);
+        }
+        for(int i=0;i<2;i++){
+            float line=(Laps-1)*path.length+gateAt[i];
+            if(from<line && to>=line && barriers[i].activeSelf && Mathf.Abs(lateral-(i==0?-5:5))<2.7f){
+                barriers[i].SetActive(false);
+                pace*=.9f;
+            }
+        }
+    }
     float roadYaw, surge, boostSeconds, gearChange;
     bool inWake, wasDrifting;
     int boostStage, gear;
@@ -14,22 +74,24 @@ public sealed partial class NitroDrive
         award = label;
         awardUntil = timer + .84f;
     }
-    // Mirrors the left-hand ramp baked into SkullPass by preview/scenery.js.
+    // Mirrors both launch ramps baked into SkullPass by preview/scenery.js.
     struct Flight
     {
         public bool ramp, launched;
         public float y, vy;
         public bool Step(float dt, float d, float lateral, float pace, float slip, bool hit)
         {
-            float run = d - 282;
-            if (run >= 0 && run < 12 && Mathf.Abs(lateral + 5) <= 3 && (ramp || (run < 1.8f && y == 0)))
+            bool high=d>600;
+            float run = d - (high?748:282);
+            float span=high?17:12, slope=high?.2f:.15f;
+            if (run >= 0 && run < span && Mathf.Abs(lateral + (high?-5:5)) <= 3 && (ramp || (run < 1.8f && y == 0)))
             {
                 ramp = true;
-                y = run * .15f;
-                vy = pace * .15f;
+                y = run * slope;
+                vy = pace * slope;
                 return false;
             }
-            if (ramp && run >= 12 && pace > 22) launched = true;
+            if (ramp && run >= span && pace > 22) launched = true;
             ramp = false;
             if (hit) launched = false;
             vy -= 24 * dt;
@@ -44,6 +106,8 @@ public sealed partial class NitroDrive
     Flight raceFlight;
     void ResetRacing()
     {
+        swing=chaseBank=dust=0;
+
         roadYaw = surge = boostSeconds = gearChange = boostStage = 0;
         inWake = wasDrifting = false;
         gear = 1;
@@ -102,27 +166,34 @@ public sealed partial class NitroDrive
     void DriveCircuit(float dt)
     {
         float curve = Turn(distance, 9) / 9;
-        roadYaw = Mathf.Clamp(roadYaw + dt * (steer * (height > .25f ? .42f : 1) * Mathf.Min(1.64f, speed * .095f) * (drift ? 1.48f : 1) -
-                                              (drift ? 4.65f : Mathf.Abs(input)<.08f ? 7.4f : 5.1f) * roadYaw - curve * speed * (drift ? .48f : .36f)),
+        bool counter=input*slide<0 && Mathf.Abs(input)>.08f;
+        roadYaw = Mathf.Clamp(roadYaw + dt * (steer * (height > .25f ? .58f : counter?1.14f:1) * Mathf.Min(1.64f, speed * .095f) * (drift ? 1.48f : 1) -
+                                              (counter?7.5f:drift ? 4.45f : Mathf.Abs(input)<.08f ? 9.8f : 5.1f) * roadYaw - curve * speed * (drift ? .48f : .36f)),
                               -.65f, .65f);
-        float grip = (drift ? steer * slide < 0 ? 7 : 3.95f : 13) * tyreGrip;
+        float grip = (height>.25f?1.5f:counter?16:drift?3.7f:14) * tyreGrip;
         slide = Mathf.Lerp(slide, speed * Mathf.Sin(roadYaw * (drift ? .76f : 1)), 1 - Mathf.Exp(-dt * grip));
         lane += slide * dt;
         if (Mathf.Abs(lane) > 9.35f)
         {
             lane = Mathf.Sign(lane) * 9.3f;
-            slide *= -.23f;
-            roadYaw = -Mathf.Sign(lane) * .09f;
+            float wallSpeed=Mathf.Abs(slide);
+            slide *= wallSpeed<6?-.06f:-.19f;
+            roadYaw = -Mathf.Sign(lane) * (wallSpeed<6?.025f:.09f);
             if (impact <= 0)
             {
-                speed *= 1 - Mathf.Clamp(Mathf.Abs(slide) * .052f, .018f, .21f);
-                impact = .7f;
+                speed *= 1 - Mathf.Clamp(wallSpeed*.009f,.009f,.18f);
+                impact = wallSpeed<6?.16f:.4f;
             }
         }
+        float from=distance;
         distance +=
             dt * Mathf.Sqrt(Mathf.Max(0, speed * speed - slide * slide)) / Mathf.Clamp(1 - curve * lane, .8f, 1.2f);
+        if(from<(Laps-1)*path.length && distance>=(Laps-1)*path.length){
+            SkillBonus(0,"FINAL LAP");
+        }
+        GateContact(from,distance,lane,ref speed);
         if (raceFlight.Step(dt, Mathf.Repeat(distance, path.length), lane, speed, slide, impact > 0))
-            SkillBonus(18, "LANDING +18");
+            { SkillBonus(18, "LANDING +18"); surge=Mathf.Max(surge,.58f); }
         height = raceFlight.y;
         vertical = raceFlight.vy;
     }
@@ -142,8 +213,13 @@ public sealed partial class NitroDrive
         {
             float cost =
                 Mathf.Abs(line - b.line) * .62f + Mathf.Abs(line - Mathf.Clamp(bend * 12, -5, 5) - (i % 3 - 1) * 1.6f);
+            float at=Mathf.Repeat(b.progress,path.length);
+            if(i==5 && at>680 && at<765) cost+=Mathf.Abs(line-5)*3;
+            if(i==1) cost+=Mathf.Abs(line-Mathf.Clamp(bend*16,-5,5));
+            for(int j=0;j<2;j++)
+                if(barriers[j].activeSelf && gateAt[j]>at && gateAt[j]-at<52 && Mathf.Abs(line-(j==0?-5:5))<3) cost+=16;
             if (respawn <= 0)
-                cost += Occupancy(distance - b.progress, line - lane, b.line - lane);
+                cost += (i==0?.45f:1f)*Occupancy(distance - b.progress, line - lane, b.line - lane);
             foreach (var other in rivals)
                 if (other != b && other.sleep <= 0)
                     cost += Occupancy(other.progress - b.progress, line - other.line, b.line - other.line);
@@ -154,7 +230,7 @@ public sealed partial class NitroDrive
             }
         }
         bool boost =
-            !jammed && Mathf.Abs(bend) < .24f && Mathf.Abs(goal - b.line) < 2 && b.reserve > (b.push ? 1 : 44 + i * 4);
+            !jammed && Mathf.Abs(bend) < .24f && Mathf.Abs(goal - b.line) < 2 && b.reserve > (b.push ? 1 : i==4 || (i==6 && b.progress>(Laps-1)*path.length)?24:44+i*4);
         b.reserve = Mathf.Clamp(b.reserve + dt * (boost ? -35 : 2.5f), 0, 100);
         b.push = boost;
         float targetSpeed =
@@ -162,8 +238,10 @@ public sealed partial class NitroDrive
         b.pace = Mathf.MoveTowards(b.pace, targetSpeed, dt * (targetSpeed < b.pace ? 42 : boost ? 32 : 17));
         b.sideSpeed = Mathf.Lerp(b.sideSpeed, Mathf.Clamp((goal - b.line) * 3, -11, 11), dt * 6);
         b.line = Mathf.Clamp(b.line + b.sideSpeed * dt, -8.9f, 8.9f);
+        float prior=b.progress;
         b.progress += dt * Mathf.Sqrt(Mathf.Max(0, b.pace * b.pace - b.sideSpeed * b.sideSpeed)) /
                       Mathf.Clamp(1 - Turn(b.progress, 9) / 9 * b.line, .8f, 1.2f);
+        GateContact(prior,b.progress,b.line,ref b.pace);
         var h = Heading(b.progress);
         b.jump.Step(dt, Mathf.Repeat(b.progress, path.length), b.line, b.pace, b.sideSpeed, false);
         b.root.position = Sample(b.progress) + Vector3.Cross(Vector3.up, h) * b.line + Vector3.up * b.jump.y;

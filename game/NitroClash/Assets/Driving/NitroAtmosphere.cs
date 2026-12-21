@@ -152,9 +152,10 @@ public sealed partial class NitroDrive
         tyres.mute = fx.mute = motor.mute = muted || paused || !Application.isFocused;
         var k = Mathf.Abs(speed);
         beat.mute = bass.mute = wind.mute = transmission.mute = motor.mute;
-        beat.pitch = bass.pitch = race ? 1.1f : 1;
+        bool finale=playing && race && distance>=(Laps-1)*path.length;
+        beat.pitch = bass.pitch = Mathf.MoveTowards(beat.pitch, finale?1.18f:race?1.1f:1,Time.deltaTime*.18f);
         beat.volume = Mathf.MoveTowards(beat.volume, playing && !done ? .14f : 0, Time.deltaTime * .38f);
-        bass.volume = beat.volume * (.23f + boostStage * .29f + (slipping ? .48f : 0));
+        bass.volume = beat.volume * ((finale?.51f:.23f) + boostStage * .29f + (slipping ? .48f : 0));
         wind.volume = motor.volume * (.024f * k + boostStage * .22f);
         wind.pitch = .62f + k * .019f;
         transmission.pitch = .58f + k * .021f + boostStage * .12f;

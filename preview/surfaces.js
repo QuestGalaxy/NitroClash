@@ -60,9 +60,19 @@ export function pavement(material, length) {
           "#include <opaque_fragment>",
           `
         float reflection=pow(lane,4.)*(.1+.9*polish);
+        float seam=abs(fract(metres*.125)-.5);
+        float rib=1.-smoothstep(.01,.09+fwidth(metres)*.08,seam);
+        float gantry=smoothstep(692.,705.,metres)*(1.-smoothstep(759.,771.,metres));
+        float launch=1.-smoothstep(.03,.15+fwidth(metres)*.08,abs(fract((metres-704.)/15.+.5)-.5));
+        outgoingLight*=1.-.15*tunnel*rib-.33*gantry*launch;
+        vec2 wobble=grit.rg-.22;
+        float stripe=1.-smoothstep(.01,.13,abs(lane-.72+wobble.x*.18));
+        outgoingLight+=stripe*(.25+polish)*tunnel*vec3(.045,.21,.34);
+        outgoingLight+=vec3(.22,.065,.008)*gantry*(.6+grit.r)*stripe;
+
         float pool=pow(.5+.5*cos((metres-151.)*1.570796),3.);
         outgoingLight+=reflection*mix(vec3(.39,.105,.015)*(.3+.7*pool),vec3(.03,.46,.65),tunnel);
-        outgoingLight+=tunnel*pool*vec3(.21,.077,.018)*(.15+polish);
+        outgoingLight+=tunnel*pool*vec3(.26,.095,.026)*(.15+polish);
         #include <opaque_fragment>`,
         );
   };

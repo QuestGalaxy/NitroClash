@@ -774,6 +774,40 @@ for s in sides:
         rod((-.96+j*.115,s*.753,1.322),(-.727+j*.086,s*.682,1.662),.014,gun,8)
     plate([(-1.86,s*.39,1.37),(-1.47,s*.39,1.44),(-1.84,s*.39,1.738)],Y,.035,gun,.005)
 
+# V6 endurance conversion. All parts share the original pivots and materials.
+for s in sides:
+    # Carbon wing fences, illuminated inner edge and cross-braced supports.
+    plate([(-2.42,s*1.095,1.76),(-2.43,s*1.095,2.04),
+           (-2.03,s*1.095,2.035),(-1.79,s*1.095,1.71)],Y,.042,black,.008)
+    box((-2.412,s*1.095,1.911),(.027,.047,.19),red,.004)
+    for j in range(3):
+        box((-2.28+j*.106,s*1.12,1.884),(.055,.009,.15),ivory if j else orange,0,(0,-.42,0))
+    box((-2.319,s*.616,1.994),(.034,.856,.032),orange,.006)
+    rod((-2.31,s*1.067,1.79),(-2.077,s*.753,1.405),.018,chrome,8)
+    # Shielded exhaust outlets with heat bands and stepped diffuser tips.
+    for y in (.473,.743):
+        cylinder((-2.533,s*y,.472),.094,.045,void,X,0,16)
+        hoop((-2.561,s*y,.472),.097,.013,steel,X,16)
+        hoop((-2.561,s*y,.472),.078,.007,red,X,16)
+    for j in range(3):
+        y=s*(.481+j*.158)
+        box((-2.366,y,.234),(.516,.034,.155),black,.006,(0,.17,0))
+        box((-2.624,y,.279),(.028,.036,.136),orange,.004,(0,.17,0))
+    # Vented front canards and sill reinforcement.
+    for k in range(2):
+        z=.47+k*.119
+        plate([(2.52,s*.86,z),(2.24,s*1.193,z+.065),(2.032,s*1.18,z+.116),
+               (2.115,s*.89,z+.093)],Z,.032,black,.004)
+        rod((2.24,s*1.193,z+.065),(2.032,s*1.18,z+.116),.014,orange,8)
+    box((0,s*1.074,.299),(1.83,.073,.096),black,.012)
+    box((0,s*1.114,.306),(1.68,.017,.026),orange,.003)
+    for j in range(5):
+        box((-.73+.127*j,s*1.121,.39),(.059,.026,.125),steel,.003,(0,-.5,0))
+    # Tail vent latches and spine around the centre brake light.
+    rod((-2.39,s*.182,1.203),(-2.363,s*.346,1.344),.023,gun,8)
+    box((-2.411,s*.083,1.245),(.029,.127,.051),red,.005)
+    box((-2.357,s*.105,1.244),(.096,.21,.098),black,.006)
+
 # Bake bevels and merge by articulation, preserving PBR slots and pivots.
 dg = b.context.evaluated_depsgraph_get()
 b.context.view_layer.update()

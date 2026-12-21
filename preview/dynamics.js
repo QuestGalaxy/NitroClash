@@ -76,6 +76,7 @@ export function finish(source, detail, panorama) {
     };
     return m;
   }
+  m.userData.dust = { value: 0 };
   m.customProgramCacheKey = () => (painted ? "paint-coat" : "bare-metal");
   m.userData.damage = { value: 0 };
   m.onBeforeCompile = (shader) => {
@@ -89,7 +90,9 @@ export function finish(source, detail, panorama) {
         vec3 coatRay=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
         vec2 coatUV=vec2(fract(atan(coatRay.z,coatRay.x)*.159155+.5),clamp(.46+coatRay.y*.43,.06,.96));
         float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
-        outgoingLight+=textureLod(landscapeMap,coatUV,2.).rgb*(.16+.54*grazing)*(1.-damage*.65);
+        vec3 horizon=textureLod(landscapeMap,coatUV,1.6).rgb;
+        float rimLight=1.-smoothstep(.015,.085,abs(coatRay.y-.33));
+        outgoingLight+=(horizon*(.17+.57*grazing)+vec3(.46,.33,.22)*rimLight)*(1.-damage*.65)*(1.-sand*.75);
         #include <opaque_fragment>
       `,
         );
@@ -100,6 +103,7 @@ export function finish(source, detail, panorama) {
     roughnessFactor=clamp(roughnessFactor+.43*sand+.31*charred+.22*scuff-.075*flake,.12,.94);`,
     );
     shader.uniforms.damage = m.userData.damage;
+    shader.uniforms.roadDust = m.userData.dust;
     shader.vertexShader =
       "uniform float damage; varying vec3 localP;\n" +
       shader.vertexShader.replace(
@@ -108,7 +112,7 @@ export function finish(source, detail, panorama) {
       );
     shader.fragmentShader =
       `
- uniform float damage; varying vec3 localP;
+ uniform float damage,roadDust; varying vec3 localP;
  float hashChip(vec2 p){return fract(sin(dot(p,vec2(19.81,79.37)))*3171.41);}
  ` +
       shader.fragmentShader.replace(
@@ -124,7 +128,7 @@ export function finish(source, detail, panorama) {
  float charred = smoothstep(.6,1.,damage*(.4+grit)+.27*sin(localP.x*9.+localP.y*18.));
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.063,.044,.035),charred*.86);
  diffuseColor.rgb*=.86+.18*dirt+flake*.42;
- float sand = (1.-smoothstep(.28,.98,localP.y+.09*grit)) * (.10+.35*dirt);
+ float sand = (1.-smoothstep(.28,.98,localP.y+.09*grit)) * (.06+.2*dirt+.55*roadDust);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.28,.114,.048),sand*.64);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.08,.057,.04),scuff*.83);
  diffuseColor.rgb*=mix(.65,1.,smoothstep(.27,1.28,localP.y));
@@ -420,6 +424,20 @@ export function combatFX(scene, map) {
       for (const e of g.events) {
         const t = g.t - e.t;
         if (e.type === "blast" || e.type === "detonate") {
+          if (t < 0.34)
+            for (let i = 0; i < 16; i++) {
+              const a = (i * Math.PI) / 8,
+                radius = 1 + Math.sqrt(t) * 10;
+              puff(
+                cam,
+                e.x + Math.cos(a) * radius,
+                0.18 + t,
+                e.z + Math.sin(a) * radius,
+                1.25 + 3 * t,
+                0xffad67,
+                0.74 * (1 - t / 0.34),
+              );
+            }
           for (let j = 0; j < 27; j++) {
             const a = j * 2.4,
               k = Math.sqrt(t) * (0.9 + (j % 6));
@@ -431,6 +449,20 @@ export function combatFX(scene, map) {
               2.5 + t * 4,
               j % 2 ? 0xff4906 : 0xffb428,
               1.4 * (1 - t / 0.48),
+            );
+          }
+        }
+        if (e.type === "landing" && t < 0.34) {
+          for (let i = 0; i < 10; i++) {
+            const a = (i * Math.PI) / 5;
+            puff(
+              cam,
+              e.x + Math.cos(a) * (1 + t * 8),
+              0.14 + t * 0.9,
+              e.z + Math.sin(a) * (1 + t * 8),
+              1.6 + t * 3,
+              0xe9aa73,
+              0.48 * (1 - t / 0.34),
             );
           }
         }

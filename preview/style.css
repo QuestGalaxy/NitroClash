@@ -14,12 +14,21 @@
   --edge: polygon(5% 0, 100% 0, 95% 100%, 0 100%);
   --safe: max(2.4vw, env(safe-area-inset-left), env(safe-area-inset-right));
 }
+/* Keep the oversized portrait artwork out of the layout viewport on rotation. */
+html {
+  overflow: hidden;
+  overflow: clip;
+}
 body {
   margin: 0;
   overflow: hidden;
   color: #fff9e8;
   background: #0d0e16;
-  position: relative;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  contain: strict;
+  overflow: clip;
   --stage: 54%;
   --dock: min(92%, 640px);
   height: 100vh;
@@ -1579,4 +1588,116 @@ button.gold,
     --pad: 44px;
     --inset: max(12px, env(safe-area-inset-bottom));
   }
+}
+#route {
+  position: absolute;
+  top: max(5vh, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) skewX(-7deg);
+  font-size: clamp(14px, 2.8vh, 24px);
+  font-style: italic;
+  background: linear-gradient(100deg, #101626c9, #141820ed);
+  color: #88ffff;
+  border-bottom: 2px solid currentColor;
+  padding: 0.32em 0.85em;
+  letter-spacing: 0.055em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#route.warning,
+#lap.final {
+  color: #ffbf39;
+}
+@media (max-width: 690px) {
+  #route {
+    top: 16%;
+    font-size: 14px;
+  }
+}
+@media (orientation: portrait) {
+  #route {
+    top: 15%;
+    font-size: clamp(13px, 3.6vw, 20px);
+  }
+}
+#hud #meters #speed::after {
+  display: inline-block;
+  min-width: 1em;
+  text-align: center;
+  color: #171821;
+  background: var(--y);
+  padding: 0 0.13em;
+  border-radius: 2px;
+}
+#hud .drive.right button:not([data-code="KeyF"]) svg {
+  width: 57%;
+  height: 57%;
+}
+#hud .drive.right button[data-code="ShiftLeft"] {
+  color: #ffce58;
+  border-color: #ffbe50;
+}
+#hud .drive.right button[data-code="ArrowDown"] {
+  color: #ffe1d6;
+  border-color: #ffa488b8;
+}
+#hud .drive.right button.down {
+  background: #fff3c4;
+  color: #111422;
+  box-shadow: 0 0 18px #ffb215ab;
+}
+#hud::before,
+#hud.boost::before {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #hud::before {
+    opacity: calc(var(--rush, 0) * 0.76);
+    transition: opacity 0.15s;
+    transform-origin: 50% 42%;
+    transform: scale(calc(1 + var(--rush, 0) * 0.09));
+  }
+  #hud .drive.right button {
+    transition:
+      scale 0.09s,
+      box-shadow 0.13s;
+  }
+  #route:not([hidden]) {
+    animation: route-in 0.18s ease-out;
+  }
+  @keyframes route-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -6px) skewX(-7deg);
+    }
+  }
+}
+.results .race-record {
+  color: #80fbff;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+.licence {
+  background: linear-gradient(120deg, #3c3042b0, #171c2d);
+  text-align: left;
+  padding: 0.46em 0.63em;
+  border-left: 3px solid var(--y);
+}
+.licence em,
+.race-record {
+  color: #73f7ff;
+}
+.licence .row {
+  font-size: 1.12em;
+  justify-content: space-between;
+}
+.licence div + div {
+  display: flex;
+  gap: 0.32em 0.86em;
+  flex-wrap: wrap;
+  color: #e1dedd;
+  font-size: 0.82em;
+}
+.licence .won {
+  color: var(--y);
 }

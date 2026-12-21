@@ -1,4 +1,6 @@
 import { powers } from "./sim.js";
+import { poseBuffer } from "./chase.js";
+import { settle } from "./career.js";
 import { createReplay } from "./replay.js";
 import { soundtrack, weaponReport } from "./sound.js";
 let scoreAudio,
@@ -35,11 +37,14 @@ import {
   builds,
   driftWindow,
   jump,
+  ridge,
+  gates,
   tick,
   step,
   create,
   rank,
   length,
+  laps,
   colors,
   point,
   buildings,
@@ -254,7 +259,11 @@ function menu(tab = "home") {
         .join("") +
       "<small>" +
       (mode !== "deathmatch"
-        ? "3 laps · 8 drivers · 1.17 km"
+        ? "" +
+          laps +
+          " laps · 8 drivers · " +
+          ((length * laps) / 1000).toFixed(2) +
+          " km"
         : "Free for all · 10 KOs · 02:30") +
       "</small>" +
       btn("play", "Play " + icon("chevrons-right"), "gold");
@@ -264,7 +273,7 @@ function menu(tab = "home") {
       build.name +
       '</h2><span class="badge">LV ' +
       (save.level + 1) +
-      '</span></div><small>MK IV &nbsp; / &nbsp; Drag to rotate</small><div class="swatches">' +
+      '</span></div><small>V6 &nbsp; / &nbsp; Drag to rotate</small><div class="swatches">' +
       save.owned
         .map(
           (i) =>
@@ -292,7 +301,9 @@ function menu(tab = "home") {
       "<small>Solo upgrades · Equal stats online</small>";
   } else {
     content =
-      "<h2>Neon Rebels</h2><small>Season 01 • " +
+      "<h2>Neon Rebels</h2><small>" +
+      Object.keys(save.medals || {}).length +
+      "/12 medals · " +
       save.xp +
       " XP</small>" +
       btn(
@@ -343,7 +354,9 @@ function menu(tab = "home") {
               " Site</a>"
             : btn("lan", icon("users") + " LAN"))
         : btn("rotate", icon("rotate-3d") + " Rotate") +
-          btn("kits", icon("layers") + " Body kits") +
+          (garage
+            ? btn("kits", icon("layers") + " Body kits")
+            : btn("career", icon("flag") + " Career")) +
           (garage
             ? btn("inspect", icon("scan") + (inspect ? " Reset" : " Inspect"))
             : "")) +
@@ -364,6 +377,7 @@ function disconnect() {
   online = false;
   if (s) s.close();
 }
+const poses = poseBuffer();
 const replay = createReplay();
 let replayStart = null;
 function home() {
@@ -425,16 +439,17 @@ function results() {
   hud.hidden = true;
   const list = rank(sim),
     place = list.indexOf(sim.cars[id]) + 1;
-  const reward = 200 + (8 - place) * 100,
-    xp = 100 + (8 - place) * 50;
-  save.coins += reward;
-  save.xp += xp;
+  const result = settle(save, sim, id, place);
   store();
   disconnect();
   tone(520, 1250, 0.6);
-  showScore(list, place, reward, xp);
+  showScore(list, place, result);
 }
-function showScore(list, place, reward, xp) {
+function showScore(
+  list,
+  place,
+  { reward, xp, unlocked, record, metric, completed },
+) {
   modal(
     place === 1 ? "Victory" : "Place " + place + " / 8",
     list
@@ -454,6 +469,13 @@ function showScore(list, place, reward, xp) {
           "</div>",
       )
       .join("") +
+      (completed
+        ? '<small class="race-record">' +
+          (record ? "New best · " : "You · ") +
+          (sim.race ? metric.toFixed(2) + " s" : metric + " KO") +
+          (unlocked.length ? " · " + unlocked.join(" + ") : "") +
+          "</small>"
+        : "") +
       '<div class="slab">' +
       icon("coins") +
       "+" +
@@ -597,6 +619,64 @@ screen.onclick = async (e) => {
   if (a === "sound") muted = !muted;
   if (a === "race" || a === "pure" || a === "deathmatch") mode = a;
   if (a === "garage" || a === "shop") page = a;
+  if (a === "career") {
+    const rows = [
+      ["race", "Combat Race"],
+      ["pure", "Pure Race"],
+      ["arena", "Deathmatch"],
+    ]
+      .map(([key, name]) => {
+        const score = save.records?.[key];
+        const best = Number.isFinite(score)
+          ? key === "arena"
+            ? score + " KO"
+            : score.toFixed(2) + " s"
+          : "—";
+        const goals = [
+          ["Podium", "Top 3"],
+          ["Champion", "Win"],
+          ...(key === "arena"
+            ? [
+                ["Hunter", "5 KO"],
+                ["Ace", "10 KO"],
+              ]
+            : [
+                ["Airtime", "2 landings"],
+                ["Precision", "3 perfect drifts"],
+              ]),
+        ];
+        return (
+          '<section class="licence"><div class="row">' +
+          name +
+          "<em>" +
+          best +
+          "</em></div><div>" +
+          goals
+            .map(([title, desc]) => {
+              const won = save.medals?.[key + "-" + title];
+              return (
+                '<span class="' +
+                (won ? "won" : "") +
+                '">' +
+                (won ? "✓ " : "○ ") +
+                desc +
+                "</span>"
+              );
+            })
+            .join("") +
+          "</div></section>"
+        );
+      })
+      .join("");
+    modal(
+      "Career",
+      rows +
+        "<small>Per event · Each new medal earns 100 coins + 50 XP</small>" +
+        btn("shop", "Back to shop", "gold"),
+    );
+    $("[data-action=shop]").focus({ preventScroll: true });
+    return;
+  }
   if (a === "kits") {
     modal(
       "Havoc • Build",
@@ -741,6 +821,11 @@ for (const b of document.querySelectorAll("[data-code]")) {
 }
 window.addEventListener("keydown", (e) => {
   if (replayStart !== null && e.code === "Escape") return endReplay();
+  if (!playing && e.code === "Escape" && $(".licence")) {
+    menu("shop");
+    $("[data-action=career]").focus();
+    return;
+  }
   if (!playing) return;
   if (e.code === "Escape" && !e.repeat) {
     if (paused) $("[data-action=resume]").click();
@@ -797,9 +882,13 @@ function display() {
     ? rank(sim).indexOf(c) + 1 + "/8"
     : c.kills + "/10";
   $("#lap").textContent = sim.race
-    ? "LAP " + Math.min(3, Math.max(1, 1 + Math.floor(c.d / length))) + "/3"
+    ? "LAP " +
+      Math.min(laps, Math.max(1, 1 + Math.floor(c.d / length))) +
+      "/" +
+      laps
     : new Date(Math.max(0, 150 - t) * 1000).toISOString().slice(14, 19);
   $("#speed").textContent = Math.round(Math.abs(c.v) * 3.6) + " KM/H";
+  $("#lap").classList.toggle("final", sim.race && c.d >= (laps - 1) * length);
   $("#speed").dataset.gear = c.v < 0 ? "R" : c.gear;
   const rev = Math.max(
     0,
@@ -839,9 +928,11 @@ function display() {
     ctx.strokeStyle = "#ddd";
     ctx.lineWidth = 8;
     ctx.stroke();
-    const p = point(jump.start, jump.lane);
-    ctx.fillStyle = "#37faff";
-    ctx.fillRect(p.x - 8, p.z - 8, 16, 16);
+    for (const route of [jump, ridge]) {
+      const p = point(route.start, route.lane);
+      ctx.fillStyle = "#37faff";
+      ctx.fillRect(p.x - 8, p.z - 8, 16, 16);
+    }
   } else {
     ctx.scale(0.28, 0.28);
     ctx.fillStyle = "#8a7972";
@@ -865,6 +956,12 @@ function display() {
     : "0";
   for (const e of sim.events)
     if (e.t > lastEffect && (e.id === id || e.to === id)) {
+      if (e.type === "final") {
+        message = "FINAL LAP";
+        until = t + 1.6;
+        tone(360, 890, 0.36);
+        continue;
+      }
       if (e.type === "close") {
         message = "CLOSE PASS +6";
         until = t + 0.58;
@@ -976,6 +1073,29 @@ function display() {
     threat.dataset.direction = bearing;
     threat.textContent = "MISSILE · " + bearing;
   }
+  const route = $("#route");
+  let hint = "";
+  if (sim.race && t > 0 && !c.dead && !c.finished) {
+    const at = c.d % length;
+    const final = c.d >= (laps - 1) * length;
+    if (final)
+      for (const [i, gate] of gates.entries()) {
+        if (!sim.broken[i] && gate.d > at && gate.d - at < 92)
+          hint =
+            gate.lane < 0 ? "BARRIER · KEEP RIGHT ›" : "‹ KEEP LEFT · BARRIER";
+      }
+    for (const ramp of [jump, ridge])
+      if (ramp.start > at && ramp.start - at < 80)
+        hint = ramp === ridge ? "HIGH JUMP ›" : "‹ RAMP";
+    if (c.lift > 0.3 && !c.onRamp) hint = "AIR · " + c.lift.toFixed(1) + " M";
+  }
+  route.hidden = !hint;
+  if (hint !== route.textContent) route.textContent = hint;
+  route.classList.toggle("warning", hint.includes("BARRIER"));
+  hud.style.setProperty(
+    "--rush",
+    Math.min(1, Math.max(0, (c.v - 43) / 36) + (c.boost ? 0.28 : 0)),
+  );
   const notice = $("#notice");
   notice.classList.toggle("counting", t < 0);
   if (t < 0) notice.dataset.lights = Math.ceil(-t);
@@ -1117,6 +1237,7 @@ function loop(now) {
     } else {
       acc += dt;
       while (acc >= step) {
+        poses.capture(sim);
         tick(sim, { 0: controls() });
         replay.record(sim);
         acc -= step;
@@ -1166,7 +1287,7 @@ function loop(now) {
   }
   if (replayStart === null && !paused && (playing || previousView !== view))
     render(
-      sim,
+      online ? sim : poses.read(sim, acc / step),
       id,
       orbit,
       palette,

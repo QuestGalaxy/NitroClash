@@ -37,6 +37,12 @@ const shot = async (p, n) => {
 try {
   const p = await open(1024, 512);
   await shot(p, "menu");
+  await tap(p, "shop");
+  await tap(p, "career");
+  assert.equal(await p.locator(".licence span").count(), 12);
+  await shot(p, "career");
+  await p.keyboard.press("Escape");
+  await tap(p, "home");
   await tap(p, "garage");
   await tap(p, "inspect");
   assert.equal(

@@ -129,6 +129,21 @@ try {
     );
     await p.locator("[data-action=hand]").click();
     await p.locator("[data-action=home]").click();
+    if (width === 390 && mode === "race") {
+      await p.setViewportSize({ width: height, height: width });
+      await p.waitForFunction(
+        () =>
+          innerWidth === 844 &&
+          Math.abs((window.visualViewport?.scale ?? 1) - 1) < 0.01,
+        null,
+        { timeout: 5000 },
+      );
+      await p.locator("[data-action=shop]").tap();
+      await p.locator("[data-action=career]").tap();
+      assert.equal(await p.locator(".licence span").count(), 12);
+      await p.locator("[data-action=shop]").tap();
+      await p.locator("[data-action=home]").tap();
+    }
     assert.deepEqual(errors, []);
     console.log("PASS", width, height, mode);
     await p.close();

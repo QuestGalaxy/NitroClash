@@ -33,7 +33,7 @@ Shader "NitroClash/Stage"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
-            float4x4 _BodyFrame;float _CarWear;
+            float4x4 _BodyFrame;float _CarWear, _RoadDust;
             CBUFFER_START(UnityPerMaterial)
                 float _Light, _Cut, _Write, _Flow, _Sky, _Glass, _Cracks, _Paint;
                 half4 _Tint;
@@ -111,7 +111,7 @@ Shader "NitroClash/Stage"
                         float chip=step(.94,seed)*(1-smoothstep(.22,.5,abs(frac(cell.x)-.5)));
                         float grit=frac(dot(frac(floor(uv*242)*.0137),float2(93.7,37.9)));
                         float aa=1-smoothstep(.002,.017,fwidth(uv.x));
-                        float mud=(1-smoothstep(.22,1.05,p.y+.15*grit))*(.21+.31*grit);
+                        float mud=(1-smoothstep(.22,1.05,p.y+.15*grit))*(.09+.2*grit+_RoadDust*.43);
                         float exposed=saturate(chip*(.29+_CarWear)+_CarWear*smoothstep(1.7,2.3,abs(p.z))*grit);
                         albedo.rgb=lerp(albedo.rgb,half3(.19,.12,.082),mud);
                         albedo.rgb=lerp(albedo.rgb,half3(.15,.15,.17),exposed);

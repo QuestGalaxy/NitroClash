@@ -36,19 +36,28 @@ export function point(d, l = 0) {
 }
 // Shared by the collision model and the runway mesh. Other lanes stay flat.
 export const jump = { start: 282, span: 12, lane: -5, halfWidth: 3, rise: 1.8 };
+export const laps = 4;
+export const ridge = { start: 748, span: 17, lane: 5, halfWidth: 3, rise: 3.4 };
+export const gates = [
+  { d: 478, lane: -5 },
+  { d: 944, lane: 5 },
+];
 export const driftWindow = [0.78, 1.12];
 export function steeringResponse(input, speed) {
   const v = clamp((Math.abs(speed) - 20) / 46, 0, 1);
   return input * (1 - 0.38 * v * (1 - Math.abs(input)));
 }
+
 function fly(c, g, dt) {
-  const u = ((c.d % length) - jump.start) / jump.span;
+  const at = c.d % length;
+  const ramp = at > 600 ? ridge : jump;
+  const u = (at - ramp.start) / ramp.span;
   const onRamp =
-    u >= 0 && u < 1 && Math.abs(c.lane - jump.lane) <= jump.halfWidth;
+    u >= 0 && u < 1 && Math.abs(c.lane - ramp.lane) <= ramp.halfWidth;
   if (onRamp && (c.onRamp || (u < 0.15 && !c.lift))) {
     c.onRamp = true;
-    c.lift = u * jump.rise;
-    c.vz = Math.max(0, (c.v * jump.rise) / jump.span);
+    c.lift = u * ramp.rise;
+    c.vz = Math.max(0, (c.v * ramp.rise) / ramp.span);
     return;
   }
   if (c.onRamp && u >= 1 && c.v > 22) c.launched = true;
@@ -60,6 +69,8 @@ function fly(c, g, dt) {
   if (!c.lift) {
     if (c.launched && !c.hit && Math.abs(c.slide) < 5 && !c.jam) {
       c.nitro = Math.min(100, c.nitro + 18);
+      c.cleanLandings++;
+      c.kick = Math.max(c.kick, 0.58);
       event(g, c, "landing");
     } else if (c.vz < -7) event(g, c, "impact");
     c.vz = 0;
@@ -105,7 +116,16 @@ export const colors = [
   "#fcf1dc",
   "#2586f0",
 ];
-const names = ["BLAZE", "REX", "NOVA", "VIPER", "FLUX", "JINX", "ZERO", "DUST"];
+const names = [
+  "HAVOC",
+  "RAZOR",
+  "GHOST",
+  "VIPER",
+  "TANK",
+  "BLAZE",
+  "JOKER",
+  "REAPER",
+];
 function spawn(c, race) {
   const a = (c.id * PI) / 4;
   const d = 7 * (c.id - 1),
@@ -162,6 +182,10 @@ function spawn(c, race) {
       dent: 0,
       aim: -1,
       lastPass: -99,
+      dust: 0,
+      cleanLandings: 0,
+      perfectDrifts: 0,
+      scrapes: 0,
       pushedBy: -1,
       pushUntil: 0,
       onRamp: false,
@@ -175,7 +199,7 @@ function spawn(c, race) {
 export function create(mode = "race", humans = [0], level = 0, kit = 0) {
   const race = mode === "race" || mode === "pure",
     cars = names.map((name, id) => {
-      const variant = id === 0 ? kit : id % 3;
+      const variant = id === 0 ? kit : id === 4 ? 1 : id % 3;
       const c = {
         kit: variant,
         maxHp: builds[variant].hp,
@@ -254,6 +278,9 @@ function bot(g, c) {
   if (g.race) {
     const turn = angle(point(c.d + 38).h - point(c.d + 6).h);
     // Score candidate lines by free space, avoiding last-second lane swaps.
+    const final = c.d >= (laps - 1) * length;
+    const at = c.d % length;
+    const aggressive = c.id === 1 || (c.id === 7 && final);
     let cost = Infinity,
       goal = c.lane;
     for (const line of [-6, -3, 0, 3, 6]) {
@@ -268,6 +295,17 @@ function bot(g, c) {
         c.nitro < 85
       )
         value += Math.abs(line - jump.lane) * 2.3;
+      if (c.id === 2) value += Math.abs(line - clamp(turn * 16, -5, 5)) * 1.2;
+      if (c.id === 6 && at > ridge.start - 68 && at < ridge.start + ridge.span)
+        value += Math.abs(line - ridge.lane) * 3;
+      if (final)
+        for (const gate of gates)
+          if (
+            gate.d - at > 0 &&
+            gate.d - at < 52 &&
+            Math.abs(line - gate.lane) < 3
+          )
+            value += 16;
       for (const o of g.cars) {
         const gap = o.d - c.d;
         if (o === c || o.finished || o.dead || gap < -4 || gap > 28) continue;
@@ -279,6 +317,7 @@ function bot(g, c) {
           value += (28 - Math.max(0, gap)) * 0.48;
         value +=
           Math.max(0, 3.6 - Math.abs(line - o.lane)) *
+          (aggressive && gap < 6 ? 0.18 : c.id === 4 ? 0.65 : 1) *
           (28 - Math.max(0, gap)) *
           0.34;
       }
@@ -300,7 +339,13 @@ function bot(g, c) {
       boost:
         Math.abs(turn) < 0.24 &&
         Math.abs(steer) < 0.42 &&
-        c.nitro > (c.boost ? 1 : 44 + c.id * 4),
+        c.nitro >
+          (c.boost
+            ? 1
+            : c.id === 5 || (final && c.id === 7)
+              ? 24
+              : 44 + c.id * 4),
+      drift: c.id === 5 && Math.abs(turn) > 0.44 && Math.abs(c.lane) < 5,
       fire: true,
       corner: Math.max(0, Math.abs(turn) - 0.38) * 13,
     };
@@ -443,7 +488,7 @@ function shoot(g, c, input, dt) {
   c.track = enemy?.id ?? -1;
   c.aim = lockable && (c.assist || c.lockTime >= 0.65) ? enemy.id : -1;
   const aim = c.bot
-    ? bearing + 0.052 * sin(g.t * 5 + c.id * 9)
+    ? bearing + (c.id === 3 ? 0.029 : 0.052) * sin(g.t * 5 + c.id * 9)
     : c.assist && lockable
       ? bearing
       : clamp(input.aim || 0, -1, 1) * 0.38;
@@ -603,11 +648,21 @@ function move(g, c, input, dt) {
   const { steer = 0, brake, boost, drift } = input;
   const cmd = clamp(steer, -1, 1);
   const response = c.bot ? cmd : steeringResponse(cmd, c.v);
-  const rate = c.steer * cmd < 0 ? 16 : 11;
+  const counter = cmd * c.slide < 0 && Math.abs(cmd) > 0.08;
+  const rate = counter ? 23 : Math.abs(cmd) < 0.05 ? 18 : 14;
   c.steer += (response - c.steer) * (1 - Math.exp(-dt * rate));
   const braking = (brake || drift) && c.v > 12 && c.lift < 0.15;
   c.heat = clamp(c.heat + dt * (braking ? (brake ? 1.45 : 0.84) : -0.46), 0, 1);
   suspension(c, g.race, dt);
+  c.dust = clamp(
+    c.dust +
+      dt *
+        (c.v > 9 && c.lift < 0.15
+          ? 0.003 + 0.28 * (1 - c.grip) + (c.drift ? 0.028 : 0)
+          : 0),
+    0,
+    1,
+  );
   c.boost = !!(c.drive || (boost && c.nitro > 0)) && !brake;
   c.kick = Math.max(0, c.kick - dt);
   if (
@@ -630,12 +685,13 @@ function move(g, c, input, dt) {
     if (c.chain >= driftWindow[0] && c.chain <= driftWindow[1]) {
       c.kick += 0.31;
       c.nitro = Math.min(100, c.nitro + 9);
+      c.perfectDrifts++;
       event(g, c, "perfect");
     }
     c.chain = c.grace = 0;
   }
   if (brake || c.hit) c.kick = 0;
-  c.drift = !!drift && c.v > 9;
+  c.drift = !!drift && c.v > 9 && !brake;
   c.boostTime = c.boost ? c.boostTime + dt : 0;
   c.stage = c.boost
     ? 1 + Number(c.boostTime >= 0.55) + Number(c.boostTime >= 1.25)
@@ -711,15 +767,23 @@ function move(g, c, input, dt) {
       c.yaw +
         dt *
           (c.steer *
-            (c.lift > 0.25 ? 0.42 : 1) *
+            (c.lift > 0.25 ? 0.58 : counter ? 1.14 : 1) *
             Math.min(1.64, c.v * 0.095) *
             (c.drift ? 1.48 : 1) -
-            (c.drift ? 4.65 : Math.abs(cmd) < 0.08 ? 7.4 : 5.1) * c.yaw -
+            (counter
+              ? 7.5
+              : c.drift
+                ? 4.45
+                : Math.abs(cmd) < 0.08
+                  ? 9.8
+                  : 5.1) *
+              c.yaw -
             curve * c.v * (c.bot ? 0.66 : c.drift ? 0.48 : 0.36)),
       -0.65,
       0.65,
     );
-    const grip = (c.drift ? (c.steer * c.slide < 0 ? 7 : 3.95) : 13) * c.grip;
+    const grip =
+      (c.lift > 0.25 ? 1.5 : counter ? 16 : c.drift ? 3.7 : 14) * c.grip;
     c.slide +=
       (c.v * sin(c.yaw * (c.drift ? 0.76 : 1)) - c.slide) *
       (1 - Math.exp(-dt * grip));
@@ -736,22 +800,44 @@ function move(g, c, input, dt) {
       c.pushedBy = -1;
       c.pushUntil = 0;
       c.lane = Math.sign(c.lane) * 9.3;
-      c.slide *= -0.23;
-      c.yaw = -Math.sign(c.lane) * 0.09;
+      const wallSpeed = Math.abs(c.slide);
+      c.slide *= wallSpeed < 6 ? -0.06 : -0.19;
+      c.yaw = -Math.sign(c.lane) * (wallSpeed < 6 ? 0.025 : 0.09);
       if (c.hit <= 0) {
         c.dent = Math.min(1, c.dent + Math.abs(c.slide) * 0.043);
-        c.v *= 1 - clamp(Math.abs(c.slide) * 0.052, 0.018, 0.21);
-        c.hit = 0.55;
+        c.v *= 1 - clamp(wallSpeed * 0.009, 0.009, 0.18);
+        c.hit = wallSpeed < 6 ? 0.16 : 0.4;
+        c.scrapes++;
         event(g, c, "impact");
       }
     }
+    const previous = c.d;
     c.d +=
       (dt * Math.sqrt(Math.max(0, c.v * c.v - c.slide * c.slide))) /
       clamp(1 - curve * c.lane, 0.8, 1.2);
     Object.assign(c, point(c.d, c.lane));
     c.h = angle(c.h + c.yaw);
     fly(c, g, dt);
-    if (c.d >= 3 * length) c.finished = g.t;
+    if (previous < length * (laps - 1) && c.d >= length * (laps - 1))
+      event(g, c, "final");
+    if (c.d >= length * (laps - 1))
+      for (const [i, gate] of gates.entries()) {
+        const line = length * (laps - 1) + gate.d;
+        if (
+          previous < line &&
+          line <= c.d &&
+          !g.broken[i] &&
+          Math.abs(c.lane - gate.lane) < 2.7 &&
+          c.lift < 1
+        ) {
+          g.broken[i] = g.t;
+          c.v *= 0.9;
+          c.dent = Math.min(1, c.dent + 0.1);
+          c.hit = 0.18;
+          event(g, c, "impact", point(gate.d, gate.lane));
+        }
+      }
+    if (c.d >= laps * length) c.finished = g.t;
   } else {
     const yaw =
       c.steer *
