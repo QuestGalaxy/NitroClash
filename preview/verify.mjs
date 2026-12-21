@@ -122,21 +122,14 @@ try {
     () => document.querySelector("#lap").textContent === "02:28",
   );
   await shot(p, "dust-city");
-  await p.locator("#weapon").tap();
-  for (const name of ["ROCKET", "MINE", "EMP"]) {
-    await p.waitForFunction(
-      (n) => document.querySelector("#weapon").textContent.startsWith(n),
-      name,
-    );
-    await p.keyboard.down("KeyF");
-    await p.waitForFunction(() =>
-      /\d/.test(document.querySelector("#weapon").textContent),
-    );
-    await p.keyboard.up("KeyF");
-    await p.keyboard.press("KeyQ");
-  }
-  await p.waitForFunction(() =>
-    document.querySelector("#weapon").textContent.startsWith("GUN"),
+  await p.keyboard.down("KeyF");
+  await p.waitForFunction(
+    () => document.querySelector("#fireLabel").textContent === "COOL",
+  );
+  await shot(p, "overheat");
+  await p.keyboard.up("KeyF");
+  await p.waitForFunction(
+    () => document.querySelector("#fireLabel").textContent === "FIRE",
   );
   await p.locator("#pause").tap();
   await tap(p, "home");

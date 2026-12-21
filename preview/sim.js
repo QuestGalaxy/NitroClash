@@ -91,9 +91,9 @@ for (let i = -3; i <= 3; i++) {
   }
 }
 export const builds = [
-  { name: "Havoc", speed: 0, hp: 100, damage: 24, delay: 0.26 },
-  { name: "Bastion", speed: -3, hp: 132, damage: 34, delay: 0.41 },
-  { name: "Surge", speed: 3, hp: 82, damage: 17, delay: 0.19 },
+  { name: "Havoc", speed: 0, hp: 1000, damage: 12 },
+  { name: "Bastion", speed: -3, hp: 1180, damage: 14 },
+  { name: "Surge", speed: 3, hp: 900, damage: 11 },
 ];
 export const colors = [
   "#ff7707",
@@ -138,6 +138,21 @@ function spawn(c, race) {
       shield: 1,
       cool: 0,
       weapon: 0,
+      ammo: 0,
+      warm: 0,
+      overheat: 0,
+      gun: 0,
+      assist: 0,
+      drive: 0,
+      smoke: 0,
+      lastDamage: 0,
+      incoming: null,
+      blastGuard: 0,
+      lockTime: 0,
+      track: -1,
+      focus: -1,
+      used: c.used ?? 0,
+      firingAt: -1,
       timers: [0, 0, 0, 0],
       jam: 0,
       chain: 0,
@@ -146,7 +161,7 @@ function spawn(c, race) {
       hit: 0,
       dent: 0,
       aim: -1,
-      slow: 0,
+      lastPass: -99,
       pushedBy: -1,
       pushUntil: 0,
       onRamp: false,
@@ -158,7 +173,7 @@ function spawn(c, race) {
   );
 }
 export function create(mode = "race", humans = [0], level = 0, kit = 0) {
-  const race = mode === "race",
+  const race = mode === "race" || mode === "pure",
     cars = names.map((name, id) => {
       const variant = id === 0 ? kit : id % 3;
       const c = {
@@ -181,12 +196,16 @@ export function create(mode = "race", humans = [0], level = 0, kit = 0) {
       ...(race
         ? point(((i + 0.72) * length) / 18, (((i + 1) % 3) - 1) * 5)
         : { x: r * cos(a), z: r * sin(a) }),
-      type: i % 3 ? "nitro" : "repair",
+      type: mode === "pure" ? "nitro" : i % 3 === 0 ? "nitro" : "crate",
+      serial: i,
+      at: ((i + 0.72) * length) / 18,
+      line: (((i + 1) % 3) - 1) * 5,
       wait: 0,
     };
   });
   return {
     cars,
+    pure: mode === "pure",
     race,
     drops,
     broken: {},
@@ -222,7 +241,7 @@ function target(g, c, cone, range) {
     if (
       d < range &&
       Math.abs(angle(atan2(z, x) - c.h)) < cone &&
-      (g.race || lineOfSight(c, o))
+      clearShot(g, c, o)
     ) {
       best = o.id;
       range = d;
@@ -288,11 +307,11 @@ function bot(g, c) {
   } else {
     const enemy = g.cars[target(g, c, 4, 500)];
     let repair;
-    if (c.hp < c.maxHp * 0.42) {
+    if (!c.ammo) {
       let best = 80;
       for (const p of g.drops) {
         const d = hypot(p.x - c.x, p.z - c.z);
-        if (p.type === "repair" && !p.wait && d < best && lineOfSight(c, p)) {
+        if (p.type === "crate" && !p.wait && d < best && lineOfSight(c, p)) {
           repair = p;
           best = d;
         }
@@ -325,16 +344,18 @@ function event(g, c, type, o = c) {
     t: g.t,
   });
 }
-function damage(g, c, o, amount) {
+function damage(g, c, o, amount, bullet = false) {
+  if (g.pure || (g.race && g.t < 8)) return;
   if (o.shield > 0 || o.dead || o.finished) return;
   o.hp = Math.max(0, o.hp - amount);
-  o.hit = 0.2;
-  o.slow = 0.28;
+  o.lastDamage = g.t;
+  o.incoming = atan2(c.z - o.z, c.x - o.x);
+  if (!bullet) o.hit = 0.14;
   if (!o.hp) {
     c.kills++;
     c.nitro = Math.min(100, c.nitro + 24);
     event(g, c, "kill", o);
-    o.dead = 1.8;
+    o.dead = 1.5;
     event(g, o, "blast");
   }
 }
@@ -383,36 +404,201 @@ function suspension(c, race, dt) {
   c.grip = grip / total;
 }
 
-function tactics(g, c) {
-  if (c.cool > 0 || g.t < 3 + c.id * 0.41) return 0;
-  const role = c.id % 3,
-    enemy = g.cars[c.aim];
-  if (
-    role === 1 &&
-    enemy &&
-    !c.timers[1] &&
-    hypot(enemy.x - c.x, enemy.z - c.z) > 17
-  )
-    return 1;
-  for (const o of g.cars) {
-    if (o === c || o.dead || o.finished || o.shield) continue;
-    const dx = o.x - c.x,
-      dz = o.z - c.z,
-      d = hypot(dx, dz);
-    if (d > 25 || (!g.race && !lineOfSight(c, o))) continue;
-    const forward = dx * cos(c.h) + dz * sin(c.h);
-    if (
-      role === 2 &&
-      !c.timers[2] &&
-      forward < -6 &&
-      Math.abs(dx * sin(c.h) - dz * cos(c.h)) < 3.2
-    )
-      return 2;
-    if (role === 0 && !c.timers[3] && d < 14 && !o.jam && o.boost) return 3;
+export const powers = [
+  "",
+  "Rocket",
+  "Mine",
+  "EMP",
+  "Hunter",
+  "Shield",
+  "Repair",
+  "Overdrive",
+  "Assist",
+  "Smoke",
+  "Shockwave",
+];
+function clearShot(g, c, o) {
+  if (!g.race) return lineOfSight(c, o);
+  let gap = o.d - c.d;
+  gap -= Math.round(gap / length) * length;
+  if (Math.abs(gap) > 100) return false;
+  for (let i = 1; i < 8; i++) {
+    const u = i / 8,
+      p = point(c.d + gap * u);
+    if (hypot(p.x - c.x - (o.x - c.x) * u, p.z - c.z - (o.z - c.z) * u) > 10.9)
+      return false;
   }
-  return 0;
+  return true;
 }
-
+function shoot(g, c, input, dt) {
+  const ready = !g.pure && g.t >= (g.race ? 8 : 2);
+  const enemy =
+    ready && (c.bot || c.assist || c.weapon === 4)
+      ? g.cars[target(g, c, c.bot ? 0.33 : 0.21, 65)]
+      : null;
+  const dist = enemy ? hypot(enemy.x - c.x, enemy.z - c.z) : Infinity;
+  const bearing = enemy ? angle(atan2(enemy.z - c.z, enemy.x - c.x) - c.h) : 0;
+  const lockable = enemy && !enemy.smoke && (c.weapon === 4 || c.assist);
+  c.lockTime = lockable ? (c.track === enemy.id ? c.lockTime + dt : dt) : 0;
+  c.track = enemy?.id ?? -1;
+  c.aim = lockable && (c.assist || c.lockTime >= 0.65) ? enemy.id : -1;
+  const aim = c.bot
+    ? bearing + 0.052 * sin(g.t * 5 + c.id * 9)
+    : c.assist && lockable
+      ? bearing
+      : clamp(input.aim || 0, -1, 1) * 0.38;
+  c.gun += clamp(aim - c.gun, -dt * 3, dt * 3);
+  const use = c.bot
+    ? c.weapon &&
+      g.t > c.useAfter &&
+      (c.weapon === 2 || c.weapon >= 5 || (enemy && dist < 52))
+    : input.use !== undefined && input.use !== c.used;
+  if (!c.bot && input.use !== undefined) c.used = input.use;
+  if (!ready || c.jam || c.overheat || !input.fire)
+    c.warm = Math.max(0, c.warm - dt * 0.68);
+  if (!ready || c.jam) return;
+  if (use && c.ammo && !c.timers[1] && (c.weapon !== 4 || c.aim >= 0)) {
+    const item = c.weapon;
+    c.timers[1] = 0.55;
+    if (!--c.ammo) c.weapon = 0;
+    if ([1, 2, 4].includes(item)) {
+      const mine = item === 2,
+        offset = mine ? -3 : 1;
+      let x = c.x + cos(c.h) * offset,
+        z = c.z + sin(c.h) * offset;
+      if (!g.race && blocked(x, z)) {
+        x = c.x;
+        z = c.z;
+      }
+      g.ordnance.push({
+        id: c.id,
+        x,
+        z,
+        h: c.h + c.gun,
+        mine,
+        aim: item === 4 ? c.aim : -1,
+        hunter: item === 4,
+        life: mine ? 10 : 1.6,
+      });
+      event(g, c, mine ? "mine" : "rocket");
+    } else if (item === 3 || item === 10) {
+      event(g, c, "emp");
+      for (const o of g.cars) {
+        const d = hypot(o.x - c.x, o.z - c.z);
+        if (
+          o === c ||
+          o.shield ||
+          o.dead ||
+          o.finished ||
+          d > 24 ||
+          !clearShot(g, c, o)
+        )
+          continue;
+        if (item === 3) o.jam = 2.2;
+        else {
+          const side =
+            Math.sign((o.z - c.z) * cos(o.h) - (o.x - c.x) * sin(o.h)) || 1;
+          if (g.race) o.slide = side * 13;
+          else o.h = angle(o.h + side * 0.45);
+        }
+      }
+    } else if (item === 5) c.shield = 5;
+    else if (item === 6) {
+      c.hp = Math.min(c.maxHp, c.hp + 300);
+      c.dent = 0;
+    } else if (item === 7) c.drive = 4;
+    else if (item === 8) c.assist = 6;
+    else if (item === 9) c.smoke = 4;
+    return;
+  }
+  if (c.bot) {
+    if (c.focus !== c.track) {
+      c.focus = c.track;
+      c.react = g.t + 0.36 + 0.07 * (c.id % 4);
+    }
+    const cycle = (g.t + c.id * 0.83) % (g.race ? 2.8 : 1.8);
+    if (
+      !enemy ||
+      enemy.smoke ||
+      dist > 41 ||
+      g.t < c.react ||
+      cycle > (g.race ? 0.66 : 1.03) ||
+      Math.abs(c.steer) > 0.79 ||
+      Math.abs(bearing - c.gun) > 0.075 ||
+      g.cars.filter(
+        (a) =>
+          a !== c && a.bot && a.firingAt === enemy.id && g.t < a.firingUntil,
+      ).length >= 2
+    ) {
+      c.warm = Math.max(0, c.warm - dt * 0.56);
+      return;
+    }
+    c.firingAt = enemy.id;
+    c.firingUntil = g.t + 0.25;
+  }
+  if (!input.fire || c.cool > 1e-6 || c.overheat) return;
+  c.cool = 1 / 12;
+  c.warm = Math.min(1, c.warm + 1 / 36);
+  if (c.warm >= 0.999) c.overheat = 1.5;
+  const h = c.h + c.gun;
+  g.ordnance.push({
+    id: c.id,
+    bullet: true,
+    x: c.x,
+    z: c.z,
+    h,
+    y: c.lift + 1.6,
+    d: 0,
+    speed: 180 + Math.max(0, c.v),
+    life: 0.31,
+  });
+  event(g, c, "shot", { id: -1, x: c.x + 2 * cos(h), z: c.z + 2 * sin(h) });
+}
+function bullet(g, p, owner, dt) {
+  // Sweep each step so small targets cannot fall between ticks.
+  const step = Math.min(42 - p.d, p.speed * dt);
+  const x = cos(p.h),
+    z = sin(p.h);
+  let nearest = Infinity,
+    victim;
+  for (const o of g.cars) {
+    if (
+      o === owner ||
+      o.dead ||
+      o.finished ||
+      Math.abs(o.lift + 1 - p.y) > 1.04
+    )
+      continue;
+    const dx = o.x - p.x,
+      dz = o.z - p.z;
+    const t = clamp(dx * x + dz * z, 0, step);
+    if (t < nearest && hypot(dx - x * t, dz - z * t) < 1.34) {
+      nearest = t;
+      victim = o;
+    }
+  }
+  const travel = Math.min(step, nearest);
+  p.d += travel;
+  p.x += travel * x;
+  p.z += travel * z;
+  if (!g.race && blocked(p.x, p.z)) return false;
+  if (victim) {
+    if (!victim.shield && clearShot(g, owner, victim)) {
+      const power = builds[owner.kit].damage + owner.level * 0.4;
+      damage(
+        g,
+        owner,
+        victim,
+        power * (g.race ? 1 : 1.45) * clamp(1 - (p.d - 18) / 52, 0.52, 1),
+        true,
+      );
+      if (g.race && !owner.dead) owner.nitro = Math.min(100, owner.nitro + 1.4);
+      event(g, owner, "spark", victim);
+    }
+    return false;
+  }
+  return p.d < 42;
+}
 function move(g, c, input, dt) {
   const { steer = 0, brake, boost, drift } = input;
   const cmd = clamp(steer, -1, 1);
@@ -422,7 +608,7 @@ function move(g, c, input, dt) {
   const braking = (brake || drift) && c.v > 12 && c.lift < 0.15;
   c.heat = clamp(c.heat + dt * (braking ? (brake ? 1.45 : 0.84) : -0.46), 0, 1);
   suspension(c, g.race, dt);
-  c.boost = !c.jam && !!boost && c.nitro > 0 && !brake;
+  c.boost = !!(c.drive || (boost && c.nitro > 0)) && !brake;
   c.kick = Math.max(0, c.kick - dt);
   if (
     c.drift &&
@@ -433,7 +619,14 @@ function move(g, c, input, dt) {
     !brake &&
     c.grace > 0.3
   ) {
-    c.kick = 0.42 + 0.15 * Math.min(c.chain, 2);
+    c.kick =
+      c.chain >= 1.8
+        ? 0.94
+        : c.chain >= 1.12
+          ? 0.74
+          : c.chain >= 0.78
+            ? 0.6
+            : 0.44;
     if (c.chain >= driftWindow[0] && c.chain <= driftWindow[1]) {
       c.kick += 0.31;
       c.nitro = Math.min(100, c.nitro + 9);
@@ -441,7 +634,7 @@ function move(g, c, input, dt) {
     }
     c.chain = c.grace = 0;
   }
-  if (brake || c.hit || c.jam) c.kick = 0;
+  if (brake || c.hit) c.kick = 0;
   c.drift = !!drift && c.v > 9;
   c.boostTime = c.boost ? c.boostTime + dt : 0;
   c.stage = c.boost
@@ -475,7 +668,9 @@ function move(g, c, input, dt) {
       (c.draft && !c.boost ? 7 * dt : 0) +
       dt *
         (c.boost
-          ? -35
+          ? c.drive
+            ? 0
+            : -35
           : c.chain > 0 && c.drift && c.grace === 0.65
             ? 10 + c.chain * 3
             : boost
@@ -491,19 +686,15 @@ function move(g, c, input, dt) {
     : c.bot
       ? 24
       : 32 + builds[c.kit].speed;
-  const goal = c.jam
-    ? top * 0.28
-    : brake
-      ? g.race
-        ? 8
-        : -10
-      : c.slow > 0
-        ? top * 0.53
-        : c.boost
-          ? top + 15 + 3 * c.stage
-          : c.drift
-            ? top * 0.77
-            : top + (c.kick ? 11 : c.draft ? 4 : 0);
+  const goal = brake
+    ? g.race
+      ? 8
+      : -10
+    : c.boost
+      ? top + 15 + 3 * c.stage
+      : c.drift
+        ? top * 0.88
+        : top + (c.kick ? 11 : c.draft ? 4 : 0);
   const before = c.v;
   c.v += clamp(
     goal * (0.64 + 0.36 * c.grip) - c.v,
@@ -523,12 +714,12 @@ function move(g, c, input, dt) {
             (c.lift > 0.25 ? 0.42 : 1) *
             Math.min(1.64, c.v * 0.095) *
             (c.drift ? 1.48 : 1) -
-            4.9 * c.yaw -
-            curve * c.v * 0.66),
+            (c.drift ? 4.65 : Math.abs(cmd) < 0.08 ? 7.4 : 5.1) * c.yaw -
+            curve * c.v * (c.bot ? 0.66 : c.drift ? 0.48 : 0.36)),
       -0.65,
       0.65,
     );
-    const grip = (c.drift ? 3.7 : 10) * c.grip;
+    const grip = (c.drift ? (c.steer * c.slide < 0 ? 7 : 3.95) : 13) * c.grip;
     c.slide +=
       (c.v * sin(c.yaw * (c.drift ? 0.76 : 1)) - c.slide) *
       (1 - Math.exp(-dt * grip));
@@ -537,7 +728,7 @@ function move(g, c, input, dt) {
       if (c.pushUntil > g.t && c.pushedBy !== c.id && Math.abs(c.slide) > 5) {
         const attacker = g.cars[c.pushedBy];
         if (attacker && !attacker.dead) {
-          damage(g, attacker, c, Math.min(58, Math.abs(c.slide) * 3.6));
+          damage(g, attacker, c, Math.min(120, Math.abs(c.slide) * 8));
           event(g, c, "impact");
           if (c.dead) event(g, attacker, "ram", c);
         }
@@ -549,7 +740,7 @@ function move(g, c, input, dt) {
       c.yaw = -Math.sign(c.lane) * 0.09;
       if (c.hit <= 0) {
         c.dent = Math.min(1, c.dent + Math.abs(c.slide) * 0.043);
-        c.v *= 0.81;
+        c.v *= 1 - clamp(Math.abs(c.slide) * 0.052, 0.018, 0.21);
         c.hit = 0.55;
         event(g, c, "impact");
       }
@@ -609,10 +800,30 @@ export function tick(g, inputs = {}, dt = step) {
   for (const p of g.drops) p.wait = Math.max(0, p.wait - dt);
   for (const c of g.cars) {
     if (c.finished) continue;
-    for (const k of ["hit", "slow", "shield", "cool", "jam"])
+    for (const k of [
+      "hit",
+      "shield",
+      "cool",
+      "jam",
+      "drive",
+      "smoke",
+      "assist",
+      "overheat",
+      "blastGuard",
+    ])
       c[k] = Math.max(0, c[k] - dt);
     for (let i = 0; i < 4; i++) c.timers[i] = Math.max(0, c.timers[i] - dt);
     if (c.dead) {
+      c.ammo =
+        c.weapon =
+        c.assist =
+        c.smoke =
+        c.drive =
+        c.lockTime =
+        c.warm =
+        c.overheat =
+          0;
+      c.aim = -1;
       c.launched = c.onRamp = false;
       c.lift = c.vz = c.heat = 0;
       c.yaw = c.slide = c.kick = c.stage = c.boostTime = 0;
@@ -623,11 +834,13 @@ export function tick(g, inputs = {}, dt = step) {
         if (!g.race) spawn(c, false);
         c.dent = 0;
         c.hp = c.maxHp;
-        c.shield = 2;
-        c.v = g.race ? 25 : 0;
+        c.shield = 4;
+        c.v = g.race ? 36 : 0;
       }
       continue;
     }
+    if (g.t - c.lastDamage > 6 && c.hp < c.maxHp * 0.55)
+      c.hp = Math.min(c.maxHp * 0.55, c.hp + dt * 24);
     const input = c.bot ? bot(g, c) : inputs[c.id] || {};
     move(g, c, input, dt);
     if (!g.race && c.lift < 1.15) {
@@ -646,14 +859,22 @@ export function tick(g, inputs = {}, dt = step) {
       }
     }
     for (const p of g.drops)
-      if (!p.wait && hypot(c.x - p.x, c.z - p.z) < 2.75) {
+      if (!p.wait && c.lift < 1.6 && hypot(c.x - p.x, c.z - p.z) < 2.75) {
+        if (p.type === "crate") {
+          if (c.ammo || g.pure) continue;
+          const rank = g.cars.filter((o) => o.d > c.d).length;
+          c.weapon =
+            1 +
+            ((p.serial * 7 +
+              c.id * 3 +
+              Math.floor(g.t / 4) +
+              (g.race ? rank : 0)) %
+              10);
+          c.ammo = c.weapon === 1 ? 2 : 1;
+          c.useAfter = g.t + 0.7;
+        } else c.nitro = Math.min(100, c.nitro + 45);
         p.wait = g.race ? 2.8 : 6;
         event(g, c, p.type);
-        if (p.type === "repair") {
-          c.dent = 0;
-          c.hp = Math.min(c.maxHp, c.hp + 55);
-          c.shield = 2;
-        } else c.nitro = Math.min(100, c.nitro + 55);
       }
     for (const o of g.cars) {
       if (c.dead) break;
@@ -661,6 +882,19 @@ export function tick(g, inputs = {}, dt = step) {
       const dx = c.x - o.x,
         dz = c.z - o.z,
         d = hypot(dx, dz);
+      if (g.race && d >= 3.5 && d < 4.8 && Math.abs(c.d - o.d) < 0.4) {
+        const faster = c.v > o.v ? c : o;
+        if (
+          Math.abs(c.v - o.v) > 5 &&
+          faster.v > 31 &&
+          !faster.hit &&
+          g.t - faster.lastPass > 1.4
+        ) {
+          faster.lastPass = g.t;
+          faster.nitro = Math.min(100, faster.nitro + 6);
+          event(g, faster, "close");
+        }
+      }
       if (d >= 3.5 || Math.abs(c.lift - o.lift) > 1.9) continue;
       if (g.race) {
         const kick = (c.lane < o.lane ? -1 : 1) * (3.5 - d) * 0.44;
@@ -688,10 +922,10 @@ export function tick(g, inputs = {}, dt = step) {
         if (speed > 13) {
           const attacker = o.v * projection(o) > -c.v * projection(c) ? o : c;
           const victim = attacker === o ? c : o;
-          damage(g, attacker, victim, Math.min(48, (speed - 13) * 1.55));
+          damage(g, attacker, victim, Math.min(120, (speed - 13) * 3.25));
           if (victim.dead) event(g, attacker, "ram", victim);
         }
-        const mass = (a) => 1 + (builds[a.kit].hp - 100) * 0.008;
+        const mass = (a) => 1 + (builds[a.kit].hp - 1000) * 0.0008;
         const impulse =
           Math.min(60, speed * 1.18) / (1 / mass(c) + 1 / mass(o));
         for (const a of [o, c]) {
@@ -719,62 +953,7 @@ export function tick(g, inputs = {}, dt = step) {
       c.chain = Math.min(5, c.chain + dt);
       c.grace = 0.65;
     } else if ((c.grace -= dt) <= 0) c.chain = 0;
-    c.aim = target(g, c, g.race ? 0.44 : 0.82, g.race ? 85 : 95);
-    if (Number.isInteger(input.weapon) && input.weapon >= 0 && input.weapon < 4)
-      c.weapon = input.weapon;
-    if (c.bot) c.weapon = tactics(g, c);
-    if (!input.fire || c.jam || (c.bot && c.cool > 0) || c.timers[c.weapon] > 0)
-      continue;
-    if (c.weapon) {
-      if (c.bot) c.cool = 1.2;
-      c.timers[c.weapon] = (c.bot ? 2.4 : 1) * [0, 2.3, 3.5, 6][c.weapon];
-      if (c.weapon === 3) {
-        event(g, c, "emp");
-        for (const o of g.cars)
-          if (
-            o !== c &&
-            !o.dead &&
-            !o.shield &&
-            !o.finished &&
-            hypot(c.x - o.x, c.z - o.z) < 32 &&
-            (g.race || lineOfSight(c, o))
-          ) {
-            o.jam = c.bot ? 0.8 : 2.4;
-            damage(g, c, o, 14);
-          }
-      } else {
-        const mine = c.weapon === 2;
-        let x = c.x - (mine ? 3 : 0) * cos(c.h),
-          z = c.z - (mine ? 3 : 0) * sin(c.h);
-        if (!g.race && blocked(x, z)) {
-          x = c.x;
-          z = c.z;
-        }
-        g.ordnance.push({
-          id: c.id,
-          mine,
-          x,
-          z,
-          h: c.h,
-          aim: c.aim,
-          life: mine ? 10 : 1.9,
-        });
-        event(g, c, mine ? "mine" : "rocket");
-      }
-    } else {
-      const o = g.cars[c.aim];
-      if (o || !c.bot) {
-        c.cool = c.bot ? 1.02 : builds[c.kit].delay;
-        c.timers[0] = c.cool;
-        event(
-          g,
-          c,
-          "shot",
-          o || { id: -1, x: c.x + cos(c.h) * 64, z: c.z + sin(c.h) * 64 },
-        );
-        if (o) damage(g, c, o, c.bot ? 9 : builds[c.kit].damage + c.level * 2);
-      }
-    }
+    shoot(g, c, input, dt);
   }
   advanceOrdnance(g, dt);
   g.over = g.race
@@ -786,12 +965,18 @@ function advanceOrdnance(g, dt) {
   g.ordnance = g.ordnance.filter((p) => {
     p.life -= dt;
     const owner = g.cars[p.id];
+    if (p.bullet) return bullet(g, p, owner, dt);
     if (p.mine && p.life <= 0) return false;
     if (p.mine && p.life > 9.8) return true;
     if (!p.mine) {
       const lock = g.cars[p.aim];
-      if (lock && !lock.dead && !lock.finished)
-        p.h = atan2(lock.z - p.z, lock.x - p.x);
+      if (lock?.smoke) p.aim = -1;
+      else if (lock && !lock.dead && !lock.finished)
+        p.h += clamp(
+          angle(atan2(lock.z - p.z, lock.x - p.x) - p.h),
+          -dt * 2.3,
+          dt * 2.3,
+        );
       const x = p.x + 112 * dt * cos(p.h),
         z = p.z + 112 * dt * sin(p.h);
       if (!g.race && blocked(x, z)) p.life = 0;
@@ -839,11 +1024,13 @@ function advanceOrdnance(g, dt) {
       if (
         o !== owner &&
         !o.shield &&
+        !o.blastGuard &&
         !o.dead &&
         !o.finished &&
         d < 9 &&
         (g.race || lineOfSight(p, o))
       ) {
+        o.blastGuard = 0.4;
         const force = (1 - d / 9) * (owner.bot ? 7 : 13);
         const side =
           ((o.z - p.z) * cos(o.h) - (o.x - p.x) * sin(o.h)) / Math.max(0.5, d);
@@ -856,8 +1043,8 @@ function advanceOrdnance(g, dt) {
           g,
           owner,
           o,
-          (owner.bot ? 0.45 : 1) *
-            (p.mine ? 87 : 74) *
+          (g.race ? 1 : 1.4) *
+            (p.mine ? 180 : p.hunter ? 160 : 200) *
             clamp((9 - d) / 5, 0, 1),
         );
       }

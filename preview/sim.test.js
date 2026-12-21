@@ -55,11 +55,13 @@ test("deathmatch ends at ten eliminations or time limit; bots respect walls", ()
 });
 test("weapon cooldown, damage, respawn and spawn immunity", () => {
   const g = create("dm", [0, 1, 2, 3, 4, 5, 6, 7]);
-  g.t = 1;
+  g.t = 3;
   const [a, b] = g.cars;
   Object.assign(a, { x: 0, z: 0, h: 0 });
-  Object.assign(b, { x: 20, z: 0, h: 0, shield: 0, hp: 24 });
+  Object.assign(b, { x: 20, z: 0, h: 0, shield: 0, hp: 10 });
   tick(g, { 0: { fire: true } });
+  assert.equal(a.kills, 0);
+  for (let i = 0; i < 10; i++) tick(g);
   assert.equal(a.kills, 1);
   assert.ok(b.dead);
   for (let i = 0; i < 2 / step; i++) tick(g);
@@ -68,7 +70,7 @@ test("weapon cooldown, damage, respawn and spawn immunity", () => {
 });
 test("jump lands; no jump from reverse", () => {
   const g = create("dm");
-  g.t = 1;
+  g.t = 3;
   const c = g.cars[0];
   Object.assign(c, ramps[0], { v: 32, h: 0 });
   for (let i = 0; i < 20; i++) tick(g);
@@ -85,7 +87,7 @@ test("bend radius leaves space for road and chase camera", () => {
 test("roadside drums break once and reset on rematch", async () => {
   const { drums } = await import("./sim.js");
   const g = create("dm");
-  g.t = 1;
+  g.t = 3;
   Object.assign(g.cars[0], drums[0], { v: 20, h: 0 });
   tick(g);
   const first = g.broken[0];
@@ -96,7 +98,7 @@ test("roadside drums break once and reset on rematch", async () => {
 });
 test("rear impact transfers more speed to the slower vehicle", () => {
   const g = create("dm", [0, 1]);
-  g.t = 1;
+  g.t = 3;
   Object.assign(g.cars[0], { x: 0, z: 0, h: 0, v: 30 });
   Object.assign(g.cars[1], { x: 3.4, z: 0, h: 0, v: 5 });
   tick(g);
@@ -107,7 +109,7 @@ test("rear impact transfers more speed to the slower vehicle", () => {
 
 function duel(distance) {
   const g = create("dm", [0, 1, 2, 3, 4, 5, 6, 7]);
-  g.t = 1;
+  g.t = 3;
   Object.assign(g.cars[0], { x: 0, z: 0, h: 0 });
   Object.assign(g.cars[1], { x: distance, z: 0, h: 0, shield: 0 });
   return g;
@@ -115,31 +117,34 @@ function duel(distance) {
 test("rocket travels before splash damage, switching preserves reload", () => {
   const g = duel(20),
     b = g.cars[1];
-  tick(g, { 0: { weapon: 1, fire: true } });
+  Object.assign(g.cars[0], { weapon: 1, ammo: 2 });
+  tick(g, { 0: { use: 1 } });
   assert.equal(b.hp, b.maxHp);
   assert.equal(g.ordnance.length, 1);
-  tick(g, { 0: { weapon: 0 } });
-  tick(g, { 0: { weapon: 1, fire: true } });
+  tick(g);
+  tick(g, { 0: { use: 1 } });
   assert.equal(g.ordnance.length, 1);
   for (let i = 0; i < 20; i++) tick(g);
   assert.equal(g.ordnance.length, 0);
-  assert.equal(b.hp, b.maxHp - 74);
+  assert.equal(b.hp, b.maxHp - 280);
 });
 test("armed mine triggers only on a following opponent", () => {
   const g = duel(-8);
   g.cars[1].v = 14;
-  tick(g, { 0: { weapon: 2, fire: true } });
+  Object.assign(g.cars[0], { weapon: 2, ammo: 1 });
+  tick(g, { 0: { use: 1 } });
   for (let i = 0; i < 8; i++) tick(g);
   assert.equal(g.ordnance.length, 1);
   for (let i = 0; i < 14; i++) tick(g);
   assert.equal(g.ordnance.length, 0);
-  assert.equal(g.cars[1].hp, g.cars[1].maxHp - 87);
+  assert.equal(g.cars[1].hp, g.cars[1].maxHp - 252);
   assert.equal(g.cars[0].hp, g.cars[0].maxHp);
 });
 test("EMP blocks firing temporarily, respects spawn shields", () => {
   const g = duel(16);
   Object.assign(g.cars[2], { x: -10, z: 0 });
-  tick(g, { 0: { weapon: 3, fire: true }, 1: { fire: true } });
+  Object.assign(g.cars[0], { weapon: 3, ammo: 1 });
+  tick(g, { 0: { use: 1 }, 1: { fire: true } });
   assert.ok(g.cars[1].jam > 2);
   assert.equal(g.cars[2].jam, 0);
   assert.equal(g.cars[1].cool, 0);
@@ -288,7 +293,16 @@ test("different bots time rockets, mines and EMP by position", () => {
   ]) {
     const g = duel(50);
     g.t = 10;
-    Object.assign(g.cars[id], { x, z: 0, h: 0, bot: true, shield: 0 });
+    Object.assign(g.cars[id], {
+      x,
+      z: 0,
+      h: 0,
+      bot: true,
+      shield: 0,
+      weapon: id,
+      ammo: 1,
+      useAfter: 0,
+    });
     Object.assign(g.cars[0], { shield: 0, v: 25 });
     tick(g, { 0: { boost: true } });
     assert.ok(
@@ -386,6 +400,7 @@ test("wall takedown expires, respects shields and awards a single nitro bonus", 
   ]) {
     const g = testGrid(2),
       [attacker, victim] = g.cars;
+    g.t = 9;
     Object.assign(attacker, { nitro: 20 });
     Object.assign(victim, {
       shield,
@@ -393,7 +408,7 @@ test("wall takedown expires, respects shields and awards a single nitro bonus", 
       lane: 9.29,
       slide: 13,
       pushedBy: 0,
-      pushUntil: until,
+      pushUntil: 9 + until,
     });
     tick(g);
     tick(g);
@@ -405,7 +420,7 @@ test("wall takedown expires, respects shields and awards a single nitro bonus", 
 test("Dust City blasts consume a drum only once", () => {
   const g = create("dm");
   g.cars.length = 1;
-  g.t = 1;
+  g.t = 3;
   const rocket = { id: 0, x: -168, z: -9.4, h: 0, aim: -1, life: 0 };
   g.ordnance.push({ ...rocket }, { ...rocket });
   tick(g);
@@ -451,4 +466,90 @@ test("nitro inherits pitch and jump height exactly once", async () => {
     jets.getWorldPosition(new Vector3()).distanceTo(body.position) < 0.001,
   );
   assert.equal(jets.rotation.z, 0);
+});
+
+test("combat race has a protected start, Pure Race has no combat", () => {
+  for (const mode of ["race", "pure"]) {
+    const g = create(mode);
+    g.t = 0;
+    for (let i = 0; i < (mode === "pure" ? 3200 : 479); i++) {
+      tick(g, { 0: { fire: true, use: i, weapon: 1 } });
+      assert.equal(g.ordnance.length, 0);
+      assert.ok(g.cars.every((c) => c.hp === c.maxHp && !c.dead));
+    }
+  }
+});
+test("machine gun misses off-axis, aim drag hits without cancelling drift boost", () => {
+  for (const aim of [0, 0.48]) {
+    const g = duel(22),
+      [a, b] = g.cars;
+    b.z = 4;
+    b.kick = 0.7;
+    for (let i = 0; i < 13; i++) tick(g, { 0: { aim, fire: i === 4 } });
+    assert.equal(b.hp < b.maxHp, aim !== 0);
+    assert.ok(b.kick > 0);
+    assert.equal(a.aim, -1);
+  }
+});
+test("a crate grants limited ammo and forged weapon selection has no effect", () => {
+  const g = duel(30),
+    c = g.cars[0];
+  g.drops = [{ x: 0, z: 0, type: "crate", wait: 0, serial: 0 }];
+  tick(g, { 0: { weapon: 3 } });
+  assert.ok(c.ammo);
+  assert.equal(g.ordnance.length, 0);
+  const ammo = c.ammo;
+  tick(g, { 0: { use: 1 } });
+  assert.equal(c.ammo, ammo - 1);
+  for (let i = 0; i < 40; i++) tick(g, { 0: { use: 1 } });
+  assert.equal(c.ammo, ammo - 1);
+});
+test("sustained fire overheats, cools, then resumes", () => {
+  const g = duel(60);
+  g.cars.length = 1;
+  for (let i = 0; i < 181; i++) tick(g, { 0: { fire: true } });
+  assert.ok(g.cars[0].overheat > 1);
+  for (let i = 0; i < 100; i++) tick(g);
+  assert.equal(g.cars[0].overheat, 0);
+  assert.equal(g.cars[0].warm, 0);
+});
+test("Hunter requires a sustained lock and smoke breaks pursuit", () => {
+  const g = duel(30),
+    [a, b] = g.cars;
+  Object.assign(a, { weapon: 4, ammo: 1 });
+  tick(g, { 0: { use: 1 } });
+  assert.equal(a.ammo, 1);
+  for (let i = 0; i < 41; i++) tick(g);
+  assert.equal(a.aim, 1);
+  tick(g, { 0: { use: 2 } });
+  assert.equal(g.ordnance[0].aim, 1);
+  Object.assign(b, { weapon: 9, ammo: 1 });
+  tick(g, { 1: { use: 1 } });
+  assert.equal(g.ordnance[0].aim, -1);
+});
+test("crate powers expire and repeated network input cannot reapply them", () => {
+  for (const [weapon, key] of [
+    [5, "shield"],
+    [7, "drive"],
+    [8, "assist"],
+    [9, "smoke"],
+  ]) {
+    const g = duel(23),
+      a = g.cars[0];
+    Object.assign(a, { weapon, ammo: 1, shield: 0 });
+    tick(g, { 0: { use: 1 } });
+    assert.ok(a[key] > 0);
+    for (let i = 0; i < 370; i++) tick(g, { 0: { use: 1 } });
+    assert.equal(a[key], 0);
+    assert.equal(a.ammo, 0);
+  }
+});
+test("repair clamps HP, shockwave displaces without damage", () => {
+  const g = duel(15),
+    [a, b] = g.cars;
+  Object.assign(a, { weapon: 6, ammo: 1, shield: 0, hp: a.maxHp - 120 });
+  Object.assign(b, { weapon: 10, ammo: 1 });
+  tick(g, { 0: { use: 1 }, 1: { use: 1 } });
+  assert.equal(a.hp, a.maxHp);
+  assert.ok(Math.abs(a.h) > 0.3);
 });

@@ -869,12 +869,30 @@ export async function world(canvas) {
     vehicle(middle),
     ...Array.from({ length: 7 }, () => vehicle(low)),
   ];
+  const crateTexture = texture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = "#1c1216";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#ffd24b";
+    ctx.lineWidth = 17;
+    ctx.strokeRect(11, 11, 234, 234);
+    ctx.fillStyle = "#ffac15";
+    ctx.beginPath();
+    for (const [x, y] of [
+      [131, 38],
+      [195, 38],
+      [147, 107],
+      [200, 107],
+      [81, 222],
+      [110, 143],
+      [61, 143],
+    ])
+      ctx.lineTo(x, y);
+    ctx.fill();
+  });
+  const crateMat = new T.MeshBasicMaterial({ map: crateTexture });
+  const nitroMat = new T.MeshBasicMaterial({ color: 0x00edff });
   const gems = Array.from({ length: 18 }, () => {
-    const m = mesh(
-      scene,
-      new T.OctahedronGeometry(0.88),
-      new T.MeshBasicMaterial(),
-    );
+    const m = mesh(scene, cube, crateMat);
     flare(m, 0, 0, 0, "white", 3.1);
     return m;
   });
@@ -886,8 +904,8 @@ export async function world(canvas) {
     flare(m, 0, 0, 0, "#ff5000", 1.75);
     return m;
   });
-  // Each of eight drivers can have three live mines and one missile.
-  const projectiles = Array.from({ length: 32 }, () =>
+  // Pool tracers, mines and missiles.
+  const projectiles = Array.from({ length: 64 }, () =>
     mesh(scene, cube, new T.MeshBasicMaterial()),
   );
   const pulseRing = new T.RingGeometry(0.96, 1, 48);
@@ -1108,6 +1126,11 @@ export async function world(canvas) {
           player.steer * (player.drift ? 0.039 : 0.017) +
             player.hit * 0.027 * sin(g.t * 76),
         );
+        const shot = g.events.find(
+          (e) => e.id === id && e.type === "shot" && g.t - e.t < 0.075,
+        );
+        if (shot && g.t - shot.t < 0.075)
+          cam.rotateX(0.0045 * (1 - (g.t - shot.t) / 0.075));
         cam.translateX(player.hit * 0.23 * sin(g.t * 91));
       }
       if (!reduce && g.t < 0) {
@@ -1225,6 +1248,13 @@ export async function world(canvas) {
       const p = g?.ordnance[i];
       m.visible = !!p;
       if (!p) continue;
+      if (p.bullet) {
+        m.position.set(p.x, p.y, p.z);
+        m.rotation.y = -p.h;
+        m.scale.set(2.25, 0.075, 0.075);
+        m.material.color.setHex(0xffed94);
+        continue;
+      }
       m.position.set(p.x, p.mine ? 0.17 : 1.3, p.z);
       m.rotation.y = -p.h;
       m.material.color.setHex(p.mine ? 0xff1335 : 0xffa908);
@@ -1236,15 +1266,19 @@ export async function world(canvas) {
       m.visible = !!p && !p.wait;
       if (!m.visible) continue;
       m.position.set(p.x, 1.31 + 0.16 * sin(g.t * 4 + i), p.z);
+      m.geometry = p.type === "crate" ? cube : ball;
+      m.material = p.type === "crate" ? crateMat : nitroMat;
+      m.scale.setScalar(p.type === "crate" ? 1.53 : 0.79);
       m.rotation.y = g.t * 2.3;
-      const color = p.type === "nitro" ? 0x00edff : 0x90ff05;
-      m.material.color.setHex(color);
+      m.rotation.z = 0;
+      const color = p.type === "nitro" ? 0x00edff : 0xffac0a;
+
       m.children[0].material.color.setHex(color);
     }
     for (const [i, m] of flashes.entries()) {
       const e = g?.events[i];
       m.visible =
-        !!e && !["perfect", "landing", "kill", "ram"].includes(e.type);
+        !!e && !["perfect", "close", "landing", "kill", "ram"].includes(e.type);
       if (!m.visible) continue;
       const age = g.t - e.t;
       m.children[0].visible = e.type !== "emp";
@@ -1255,18 +1289,15 @@ export async function world(canvas) {
         m.rotation.set(-PI / 2, 0, 0);
         m.scale.setScalar(reduce ? 32 : (age * 32) / 0.48);
       } else if (e.type === "shot") {
-        m.geometry = cube;
-        m.rotation.set(0, 0, 0);
-        const d = Math.hypot(e.tx - e.x, e.tz - e.z),
-          t = age / 0.143;
-        m.visible = t < 1;
-        m.position.set(
-          e.x + (e.tx - e.x) * t,
-          2.18 - t,
-          e.z + (e.tz - e.z) * t,
-        );
-        m.rotation.y = -Math.atan2(e.tz - e.z, e.tx - e.x);
-        m.scale.set(Math.min(d * 0.34, 4), 0.08, 0.08);
+        m.geometry = ball;
+        m.visible = age < 0.055;
+        m.position.set(e.tx, 2.1 + (g.cars[e.id]?.lift || 0), e.tz);
+        m.scale.setScalar(0.26);
+      } else if (e.type === "spark") {
+        m.geometry = ball;
+        m.visible = age < 0.105;
+        m.position.set(e.tx, 1.4, e.tz);
+        m.scale.setScalar(0.25);
       } else {
         m.geometry = ball;
         m.rotation.y = 0;
@@ -1327,6 +1358,20 @@ export async function world(canvas) {
       );
       m.scale.set(0.06, 0.05, 0.37 * (1 - t));
       m.rotation.y = a;
+    }
+    const reticle = document.querySelector("#reticle");
+    reticle.hidden =
+      !player || player.dead > 0 || g.pure || g.t < (g.race ? 8 : 2);
+    if (!reticle.hidden) {
+      cam.updateMatrixWorld();
+      const h = player.h + player.gun;
+      const aim = vec(
+        px + cos(h) * 24,
+        player.lift + 1.6,
+        pz + sin(h) * 24,
+      ).project(cam);
+      reticle.style.left = 50 + 50 * aim.x + "%";
+      reticle.style.top = 50 - 50 * aim.y + "%";
     }
     const target = document.querySelector("#lock");
     const enemy = g?.cars[player?.aim];

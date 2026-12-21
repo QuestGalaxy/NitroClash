@@ -2,9 +2,42 @@ using UnityEngine;
 public sealed partial class NitroDrive
 {
     readonly string[] weapons = { "GUN", "ROCKET", "MINE", "EMP" };
-    readonly float[] delays = { .23f, 2.3f, 3.5f, 6 };
+    readonly float[] delays = { 1f / 12, 1, 1, 1 };
     readonly float[] reload = new float[4], stun = new float[7];
     int weapon, seeker;
+    bool usePower, pureRace;
+    float barrelHeat, cooling;
+    bool WeaponsLive => !pureRace && timer >= (race ? 8 : 2);
+    struct Round { public Vector3 pos, dir; public float remaining; }
+    readonly Round[] rounds = new Round[6];
+    int nextRound;
+    void TraceRounds(float dt)
+    {
+        for (int k = 0; k < rounds.Length; k++)
+        {
+            ref var r = ref rounds[k];
+            if (r.remaining <= 0) continue;
+            float span = Mathf.Min(dt * 205, r.remaining);
+            int index = -1;
+            foreach (var b in rivals)
+            {
+                if (b.sleep > 0) continue;
+                var delta = b.root.position - r.pos;
+                float t = Mathf.Clamp(Vector3.Dot(delta, r.dir), 0, span);
+                if ((delta - t * r.dir).sqrMagnitude > 1.8f) continue;
+                index = rivals.IndexOf(b);
+                span = t;
+            }
+            r.pos += span * r.dir;
+            r.remaining -= span;
+            if (!race && Blocked(r.pos, 0)) r.remaining = 0;
+            else if (index >= 0)
+            {
+                Strike(index, (race ? 1.2f : 1.75f) * Mathf.Clamp(.52f + r.remaining / 52, .52f, 1));
+                r.remaining = 0;
+            }
+        }
+    }
     float flight, pulse;
     Transform missile;
     readonly Transform[] mines = new Transform[3], wave = new Transform[32];
@@ -24,6 +57,9 @@ public sealed partial class NitroDrive
     void ResetArsenal()
     {
         weapon = 0;
+        barrelHeat = cooling = 0;
+        usePower = false;
+        System.Array.Clear(rounds, 0, rounds.Length);
         pulse = flight = 0;
         missile.gameObject.SetActive(false);
         foreach (var t in mines)
@@ -57,25 +93,34 @@ public sealed partial class NitroDrive
     {
         for (int i = 0; i < reload.Length; i++)
             reload[i] = Mathf.Max(0, reload[i] - dt);
-        if (timer >= disabledUntil && fire && reload[weapon] <= 0 && respawn <= 0)
+        TraceRounds(dt);
+        cooling = Mathf.Max(0, cooling - dt);
+        if (!fire || cooling > 0) barrelHeat = Mathf.Max(0, barrelHeat - dt * .68f);
+        int action = usePower ? weapon : 0;
+        bool trigger = usePower ? action > 0 : fire && cooling <= 0;
+        usePower = false;
+        if (WeaponsLive && timer >= disabledUntil && trigger && reload[action] <= .00001f && respawn <= 0)
         {
-            reload[weapon] = delays[weapon];
+            reload[action] = delays[action];
+            if (action > 0) weapon = 0;
             recoil = .14f;
-            fx.PlayOneShot(weapon == 0 ? gunshot : boom, .37f);
-            if (weapon != 0)
+            fx.PlayOneShot(action == 0 ? gunshot : boom, .37f);
+            if (action != 0)
                 Buzz();
-            switch (weapon)
+            switch (action)
             {
             case 0:
-                Shot(0, car.position, target < 0 ? car.position + car.forward * 60 : rivals[target].root.position);
-                if (target >= 0)
-                    Strike(target, 26);
+                var dir = Quaternion.AngleAxis(manualAim, Vector3.up) * Vector3.ProjectOnPlane(car.forward, Vector3.up).normalized;
+                rounds[nextRound++ % rounds.Length] = new Round { pos = car.position, dir = dir, remaining = 42 };
+                Shot(0, car.position, car.position + dir * 42);
+                barrelHeat += 1f / 36;
+                if (barrelHeat >= .999f) cooling = 1.5f;
                 break;
             case 1:
-                seeker = target;
+                seeker = -1;
                 flight = 1.9f;
                 missile.position = car.position + Vector3.up * 1.45f;
-                missile.up = car.forward;
+                missile.up = Quaternion.AngleAxis(manualAim, Vector3.up) * car.forward;
                 missile.gameObject.SetActive(true);
                 break;
             case 2:
@@ -105,7 +150,7 @@ public sealed partial class NitroDrive
                         Clear(car.position, b.root.position))
                     {
                         stun[i] = 2.4f;
-                        Strike(i, 14);
+
                     }
                 }
                 break;
@@ -141,7 +186,7 @@ public sealed partial class NitroDrive
                     flight = 0;
             if (flight <= 0)
             {
-                Detonate(missile.position, 74);
+                Detonate(missile.position, race ? 20 : 28);
                 missile.gameObject.SetActive(false);
             }
         }
@@ -154,7 +199,7 @@ public sealed partial class NitroDrive
                 foreach (var b in rivals)
                     if (b.sleep <= 0 && (b.root.position - mines[i].position).sqrMagnitude < 12)
                     {
-                        Detonate(mines[i].position, 87);
+                        Detonate(mines[i].position, race ? 18 : 25);
                         armed[i] = 0;
                         break;
                     }

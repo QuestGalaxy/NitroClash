@@ -146,11 +146,11 @@ public sealed partial class NitroDrive
     }
     void Hurt(Rival attacker, float amount)
     {
-        if (respawn > 0)
+        if (!WeaponsLive || respawn > -4)
             return;
         hp = Mathf.Max(0, hp - amount);
         Buzz();
-        impact = .55f;
+        if (amount >= 12) impact = .26f;
         if (hp > 0)
             return;
         attacker.kills++;
@@ -173,7 +173,7 @@ public sealed partial class NitroDrive
             var shot = hostile[i];
             if (timeLeft[i] <= 0)
             {
-                if (b.sleep > 0 || stun[i] > 0 || timer < intent[i] || b.cool > 0)
+                if (!b.armedPower || b.sleep > 0 || stun[i] > 0 || timer < intent[i] || b.cool > 0)
                     continue;
                 var at = t.position;
                 var delta = car.position - at;
@@ -181,6 +181,7 @@ public sealed partial class NitroDrive
                 if (i % 3 == 1 && live && boostStage > 0 && timer > disabledUntil + 2 && delta.sqrMagnitude < 260 &&
                     Clear(at, car.position))
                 {
+                    b.armedPower = false;
                     disabledUntil = timer + .82f;
                     intent[i] = timer + 12;
                     b.cool = 1.25f;
@@ -216,6 +217,7 @@ public sealed partial class NitroDrive
                 }
                 else
                     continue;
+                b.armedPower = false;
                 shot.gameObject.SetActive(true);
                 intent[i] = timer + 8;
                 b.cool = 1.5f;

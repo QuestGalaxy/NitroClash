@@ -61,7 +61,7 @@ wss.on("connection", (s) => {
     }
     if (!msg || typeof msg !== "object") return;
     if (!room) {
-      if (!["race", "deathmatch"].includes(msg.join)) return s.close();
+      if (!["race", "pure", "deathmatch"].includes(msg.join)) return s.close();
       mode = msg.join;
       if (!rooms.has(mode))
         rooms.set(mode, {
@@ -81,6 +81,7 @@ wss.on("connection", (s) => {
         Number.isInteger(msg.paint) && colors[msg.paint] ? msg.paint : id;
       c.hp = c.maxHp = builds[c.kit].hp;
       c.bot = false;
+      c.used = 0;
       update();
       return;
     }
@@ -94,12 +95,10 @@ wss.on("connection", (s) => {
         boost: !!boost,
         drift: !!drift,
         fire: !!fire,
-        weapon:
-          Number.isInteger(msg.keys.weapon) &&
-          msg.keys.weapon >= 0 &&
-          msg.keys.weapon < 4
-            ? msg.keys.weapon
-            : 0,
+        aim: Number.isFinite(msg.keys.aim)
+          ? Math.max(-1, Math.min(1, msg.keys.aim))
+          : 0,
+        use: Number.isSafeInteger(msg.keys.use) ? msg.keys.use : undefined,
       };
     }
   });

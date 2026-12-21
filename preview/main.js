@@ -1,11 +1,13 @@
+import { powers } from "./sim.js";
 import { createReplay } from "./replay.js";
-import { soundtrack } from "./sound.js";
+import { soundtrack, weaponReport } from "./sound.js";
 let scoreAudio,
   inspect = false,
   zoom = 0;
 import {
   createIcons,
   Skull,
+  Crosshair,
   Check,
   ChevronLeft,
   ChevronsRight,
@@ -44,6 +46,7 @@ import {
 } from "./sim.js";
 const icons = {
   Skull,
+  Crosshair,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -79,7 +82,9 @@ let sim = null,
   mode =
     new URLSearchParams(location.search).get("mode") === "deathmatch"
       ? "deathmatch"
-      : "race",
+      : new URLSearchParams(location.search).get("mode") === "pure"
+        ? "pure"
+        : "race",
   rotation = 0.83,
   render,
   socket = null,
@@ -112,9 +117,11 @@ let audio,
   gain,
   roadGain,
   noise,
-  selected = 0,
+  aim = 0,
+  use = 0,
+  fireX = 0,
   lastBuzz = -1000;
-const weaponNames = ["GUN", "ROCKET", "MINE", "EMP"];
+
 const selector = $("#weapon");
 function buzz(ms) {
   if (
@@ -126,13 +133,12 @@ function buzz(ms) {
   lastBuzz = performance.now();
   navigator.vibrate(ms);
 }
-function selectWeapon(index) {
-  selected = index;
-  tone(390 + index * 90, 820, 0.08);
-  buzz(12);
-}
-selector.onclick = () => selectWeapon((selected + 1) % 4);
-
+selector.onclick = () => {
+  if (playing && !paused && sim.cars[id].ammo) {
+    use++;
+    buzz(12);
+  }
+};
 function audioOn() {
   if (!window.AudioContext) return;
   if (!audio) {
@@ -225,7 +231,7 @@ function menu(tab = "home") {
       '</h1><span class="badge">LV ' +
       (save.level + 1) +
       "</span></div>" +
-      ["race", "deathmatch"]
+      ["race", "pure", "deathmatch"]
         .map(
           (m) =>
             '<button class="mode ' +
@@ -233,19 +239,21 @@ function menu(tab = "home") {
             '" aria-pressed="' +
             (mode === m) +
             '" style="--img:url(/' +
-            m +
+            (m === "pure" ? "race" : m) +
             '-v1.png)" data-action="' +
             m +
             '">' +
-            icon(m === "race" ? "flag" : "skull") +
+            icon(m === "race" ? "rocket" : m === "pure" ? "flag" : "skull") +
             (m === "race"
-              ? "<span>Nitro Race<small>Skull Pass</small></span>"
-              : "<span>Deathmatch<small>Dust City</small></span>") +
+              ? "<span>Combat Race<small>Skull Pass</small></span>"
+              : m === "pure"
+                ? "<span>Pure Race<small>Skull Pass · No weapons</small></span>"
+                : "<span>Deathmatch<small>Dust City</small></span>") +
             "</button>",
         )
         .join("") +
       "<small>" +
-      (mode === "race"
+      (mode !== "deathmatch"
         ? "3 laps · 8 drivers · 1.17 km"
         : "Free for all · 10 KOs · 02:30") +
       "</small>" +
@@ -273,8 +281,8 @@ function menu(tab = "home") {
         .join("") +
       '</div><div class="specs"><div class="row">Engine <em>' +
       ((49 + build.speed + save.level) * 3.6).toFixed(0) +
-      ' km/h</em></div><div class="row">Cannon <em>' +
-      (build.damage + save.level * 2) +
+      ' km/h</em></div><div class="row">Machine Gun <em>' +
+      (build.damage + save.level * 0.4).toFixed(1) +
       " DMG</em></div></div>" +
       btn(
         "upgrade",
@@ -377,7 +385,8 @@ function play() {
     id = 0;
     sim = create(mode, [0], save.level, save.kit);
   }
-  selected = 0;
+  aim = use = 0;
+  hud.classList.toggle("pure", sim.pure);
   playing = true;
   paused = false;
   resetControls();
@@ -396,13 +405,14 @@ function pause() {
   if (online) send({ keys: {} });
   modal(
     online ? "Live match" : "Paused",
-    "<p>← → Steer · ↓ Brake · Shift Drift</p><p>Space Nitro · F Fire · Q / 1–4 Weapon · Esc Pause</p><small>" +
+    "<p>← → Steer · ↓ Brake · Shift Drift</p><p>Space Nitro · F Fire · Q Power · J/L Aim · Esc Pause</p><small>" +
       (online
         ? "Match continues while away"
         : "Auto throttle · Hold brake to reverse in Dust City") +
       "</small>" +
       btn("resume", "Resume", "gold") +
       btn("graphics", "Graphics · " + save.graphics) +
+      btn("sensitivity", "Steering · " + (save.sensitivity || 100) + "%") +
       btn("hand", save.rightStick ? "Joystick · Right" : "Joystick · Left") +
       (online ? "" : btn("play", "Restart")) +
       btn("home", "Exit to garage"),
@@ -540,6 +550,13 @@ screen.onclick = async (e) => {
     $("#exitReplay").focus();
     return;
   }
+  if (a === "sensitivity") {
+    save.sensitivity = { 80: 100, 100: 120, 120: 80 }[save.sensitivity || 100];
+    store();
+    e.target.closest("button").textContent =
+      "Steering · " + save.sensitivity + "%";
+    return;
+  }
   if (a === "hand") {
     save.rightStick = !save.rightStick;
     hud.classList.toggle("mirrored", save.rightStick);
@@ -578,7 +595,7 @@ screen.onclick = async (e) => {
   if (a === "lan") return lobby();
   if (a === "start") return send({ start: true });
   if (a === "sound") muted = !muted;
-  if (a === "race" || a === "deathmatch") mode = a;
+  if (a === "race" || a === "pure" || a === "deathmatch") mode = a;
   if (a === "garage" || a === "shop") page = a;
   if (a === "kits") {
     modal(
@@ -674,6 +691,7 @@ function releaseStick(e) {
 function resetControls() {
   releaseStick();
   keys.clear();
+  aim = 0;
   showKeyboardTurn();
   for (const b of hud.querySelectorAll(".down")) b.classList.remove("down");
 }
@@ -700,13 +718,23 @@ for (const b of document.querySelectorAll("[data-code]")) {
   const k = b.dataset.code;
   b.onpointerdown = (e) => {
     b.setPointerCapture(e.pointerId);
+    if (k === "KeyF") {
+      fireX = e.clientX;
+      aim = 0;
+    }
     keys.add(k);
     b.classList.add("down");
   };
+  if (k === "KeyF")
+    b.onpointermove = (e) => {
+      if (b.hasPointerCapture(e.pointerId))
+        aim = Math.max(-1, Math.min(1, (e.clientX - fireX) / 72));
+    };
   b.onlostpointercapture =
     b.onpointercancel =
     b.onpointerup =
       () => {
+        if (k === "KeyF") aim = 0;
         keys.delete(k);
         b.classList.remove("down");
       };
@@ -720,9 +748,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (paused) return;
-  if (!e.repeat && e.code === "KeyQ") selectWeapon((selected + 1) % 4);
-  if (!e.repeat && /^Digit[1-4]$/.test(e.code))
-    selectWeapon(Number(e.code.slice(-1)) - 1);
+  if (!e.repeat && e.code === "KeyQ") selector.click();
   if (["Space", "ArrowLeft", "ArrowRight", "ArrowDown"].includes(e.code))
     e.preventDefault();
   keys.add(e.code);
@@ -752,10 +778,12 @@ function controls() {
   const down = (...names) => names.some((n) => keys.has(n));
   return {
     steer: driver
-      ? analog
+      ? Math.sign(analog) *
+        Math.abs(analog) ** (100 / (save.sensitivity || 100))
       : Number(down("KeyD", "ArrowRight")) - Number(down("KeyA", "ArrowLeft")),
     boost: down("Space"),
-    weapon: selected,
+    use,
+    aim: aim || 0.65 * (Number(down("KeyL")) - Number(down("KeyJ"))),
     fire: down("KeyF"),
     drift: down("ShiftLeft", "ShiftRight"),
     brake: down("ArrowDown", "KeyS"),
@@ -787,6 +815,16 @@ function display() {
     c.chain <= driftWindow[1] &&
     c.grace > 0.3;
   $("#meters").classList.toggle("release", release);
+  $("#meters").style.setProperty(
+    "--tier",
+    c.chain > 1.8
+      ? "#d484ff"
+      : c.chain > 1.12
+        ? "#63caff"
+        : c.chain > 0.42
+          ? "#ff8229"
+          : "#ffe345",
+  );
   $("#timing").hidden = !c.drift || !c.chain;
   $("#timing").value = Math.min(1, c.chain / driftWindow[0]);
   ctx.clearRect(0, 0, 150, 108);
@@ -820,8 +858,32 @@ function display() {
     ctx.fill();
   }
   ctx.restore();
+  $("#reticle").dataset.hit = sim.events.some(
+    (e) => e.id === id && e.type === "spark" && t - e.t < 0.13,
+  )
+    ? "1"
+    : "0";
   for (const e of sim.events)
     if (e.t > lastEffect && (e.id === id || e.to === id)) {
+      if (e.type === "close") {
+        message = "CLOSE PASS +6";
+        until = t + 0.58;
+        continue;
+      }
+      if (e.type === "crate") {
+        message = powers[c.weapon] || "POWER";
+        until = t + 0.8;
+        tone(650, 1200, 0.15);
+        continue;
+      }
+      if (e.type === "spark") {
+        if (e.id === id) {
+          $("#reticle").dataset.hit = "1";
+          buzz(10);
+          tone(1320, 730, 0.045);
+        } else tone(142, 67, 0.09);
+        continue;
+      }
       if (["landing", "perfect", "kill"].includes(e.type)) {
         if (e.id === id) {
           message =
@@ -845,6 +907,8 @@ function display() {
         continue;
       }
       if (["mine", "rocket", "emp", "detonate"].includes(e.type)) {
+        if (e.type === "detonate" && audio && !muted)
+          weaponReport(audio, noise.buffer, true);
         tone(e.type === "emp" ? 920 : 152, 38, 0.4);
         buzz(24);
         continue;
@@ -855,8 +919,10 @@ function display() {
         (e.type === "shot" && e.to === id)
       )
         buzz(42);
-      if (e.type === "shot") tone(e.id === id ? 210 : 98, 42);
-      else {
+      if (e.type === "shot") {
+        tone(162, 47, 0.085);
+        if (!muted && audio) weaponReport(audio, noise.buffer, false);
+      } else {
         tone(
           e.type === "nitro" || e.type === "repair" ? 660 : 120,
           e.type === "nitro" || e.type === "repair" ? 930 : 19,
@@ -926,7 +992,7 @@ function display() {
               ? message
               : "";
   hud.classList.toggle("boost", c.boost && !c.dead);
-  hud.classList.toggle("danger", c.hp < 30);
+  hud.classList.toggle("danger", c.hp < c.maxHp * 0.3);
   hud.classList.toggle(
     "drifting",
     !!(c.chain || c.stage || c.kick || c.draft) && !c.dead,
@@ -940,22 +1006,52 @@ function display() {
         : c.draft && !c.chain
           ? "SLIPSTREAM"
           : "DRIFT ×" + (1 + Math.floor(c.chain));
-  const delay = c.timers[selected];
-  const label = c.jam
-    ? "JAM " + c.jam.toFixed(1)
-    : weaponNames[selected] + (delay ? "  " + delay.toFixed(1) : "   ›");
-  if (selector.textContent !== label) {
-    selector.textContent = label;
-    selector.setAttribute(
-      "aria-label",
-      "Switch weapon, " + weaponNames[selected],
-    );
-  }
+  const wait = Math.ceil((sim.race ? 8 : 2) - t);
+  const status = c.jam
+    ? "EMP"
+    : c.overheat
+      ? "COOL"
+      : wait > 0
+        ? "SAFE " + Math.min(sim.race ? 8 : 2, wait)
+        : "FIRE";
+  $("#fireLabel").textContent = status;
+  $("#armor").textContent = Math.ceil(c.hp) + " HP";
+  $("#armor").style.setProperty("--life", (100 * c.hp) / c.maxHp + "%");
+  $("#gunHeat").style.transform = "scaleX(" + c.warm + ")";
+  const label = c.ammo ? powers[c.weapon] + " ×" + c.ammo : "◇  Collect";
+  if (selector.textContent !== label) selector.textContent = label;
+  selector.disabled =
+    !c.ammo ||
+    !!c.jam ||
+    wait > 0 ||
+    !!c.timers[1] ||
+    (c.weapon === 4 && c.aim < 0);
   selector.style.setProperty(
     "--ready",
-    100 * (1 - delay / [builds[c.kit].delay, 2.3, 3.5, 6][selected]) + "%",
+    c.weapon === 4
+      ? Math.min(100, (c.lockTime * 100) / 0.65) + "%"
+      : c.ammo
+        ? "100%"
+        : "0%",
   );
-  hud.classList.toggle("hit", c.hit > 0.15);
+  const activePower = [
+    ["Shield", c.shield],
+    ["Assist", c.assist],
+    ["Overdrive", c.drive],
+    ["Smoke", c.smoke],
+  ].find((a) => a[1] > 0);
+  $("#effect").textContent = activePower
+    ? activePower[0] + " " + Math.ceil(activePower[1])
+    : "";
+  const incoming = $("#incoming");
+  incoming.hidden =
+    c.incoming == null || t - c.lastDamage > 0.55 || c.dead > 0 || sim.pure;
+  if (!incoming.hidden) {
+    incoming.style.transform =
+      "translate(-50%,-50%) rotate(" + (c.incoming - c.h) + "rad)";
+    incoming.style.opacity = Math.min(1, (0.55 - t + c.lastDamage) * 3);
+  }
+  hud.classList.toggle("hit", c.hit > 0 || !incoming.hidden);
   if (gain && !muted) {
     const rev =
       45 +

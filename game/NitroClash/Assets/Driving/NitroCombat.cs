@@ -138,7 +138,7 @@ public sealed partial class NitroDrive
     bool HitRival(int j, float damage)
     {
         var victim = rivals[j];
-        if (victim.sleep > 0 || victim.guard > 0)
+        if (!WeaponsLive || victim.sleep > 0 || victim.guard > 0)
             return false;
         victim.hp -= damage;
         if (victim.hp > 0)
@@ -169,7 +169,7 @@ public sealed partial class NitroDrive
                 shots[i].gameObject.SetActive(false);
         }
         respawn -= dt;
-        Threats(dt);
+        if (WeaponsLive) Threats(dt);
         if (respawn <= 0 && !car.gameObject.activeSelf)
         {
             hp = 100;
@@ -244,15 +244,15 @@ public sealed partial class NitroDrive
             var delta = t.position - car.position;
             float d = delta.magnitude;
             b.cool -= dt;
-            if (!jammed && valid && b.target >= 0 && b.cool <= 0)
+            if (WeaponsLive && !jammed && valid && b.target >= 0 && b.cool <= 0)
             {
                 var offset = opponent.position - t.position;
-                if (offset.sqrMagnitude < 69 * 69 && Vector3.Dot(offset.normalized, t.forward) > .71f &&
+                if (offset.sqrMagnitude < 42 * 42 && Vector3.Dot(offset.normalized, t.forward) > .996f &&
                     Clear(t.position, opponent.position))
                 {
                     Shot(i + 1, t.position, opponent.position);
                     b.cool = 1.06f + .07f * i;
-                    if (HitRival(b.target, 18))
+                    if (HitRival(b.target, race ? 5 : 9))
                         b.kills++;
                 }
             }
@@ -307,18 +307,18 @@ public sealed partial class NitroDrive
                 target = i;
                 nearest = d;
             }
-            if (!jammed && valid && b.target == -1 && d < 69 && b.cool <= 0 &&
-                Vector3.Dot(-delta.normalized, t.forward) > .77f && Clear(t.position, car.position))
+            if (WeaponsLive && !jammed && valid && b.target == -1 && d < 42 && b.cool <= 0 &&
+                Vector3.Dot(-delta.normalized, t.forward) > .996f && Clear(t.position, car.position))
             {
                 Shot(i + 1, t.position, car.position);
                 bool heavy = i % 3 == 0 && d < 27;
                 b.cool = heavy ? 3.8f : 2.4f + i * .08f;
-                Hurt(b, heavy ? 14 : 8);
+                Hurt(b, race ? 4 : 7);
             }
         }
         if (target >= 0 && rivals[target].sleep > 0)
             target = -1;
-        lockOn = target;
+        lockOn = -1;
         Arsenal(dt, target);
     }
 }

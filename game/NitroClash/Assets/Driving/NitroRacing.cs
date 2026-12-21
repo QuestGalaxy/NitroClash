@@ -103,9 +103,9 @@ public sealed partial class NitroDrive
     {
         float curve = Turn(distance, 9) / 9;
         roadYaw = Mathf.Clamp(roadYaw + dt * (steer * (height > .25f ? .42f : 1) * Mathf.Min(1.64f, speed * .095f) * (drift ? 1.48f : 1) -
-                                              4.9f * roadYaw - curve * speed * .66f),
+                                              (drift ? 4.65f : Mathf.Abs(input)<.08f ? 7.4f : 5.1f) * roadYaw - curve * speed * (drift ? .48f : .36f)),
                               -.65f, .65f);
-        float grip = (drift ? 3.7f : 10) * tyreGrip;
+        float grip = (drift ? steer * slide < 0 ? 7 : 3.95f : 13) * tyreGrip;
         slide = Mathf.Lerp(slide, speed * Mathf.Sin(roadYaw * (drift ? .76f : 1)), 1 - Mathf.Exp(-dt * grip));
         lane += slide * dt;
         if (Mathf.Abs(lane) > 9.35f)
@@ -115,7 +115,7 @@ public sealed partial class NitroDrive
             roadYaw = -Mathf.Sign(lane) * .09f;
             if (impact <= 0)
             {
-                speed *= .81f;
+                speed *= 1 - Mathf.Clamp(Mathf.Abs(slide) * .052f, .018f, .21f);
                 impact = .7f;
             }
         }

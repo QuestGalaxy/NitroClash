@@ -22,7 +22,8 @@
     <div id="hud" hidden>
       <div class="line">
         <div class="slab">
-          <strong id="place"></strong><span id="lap"></span>
+          <strong id="place"></strong><span id="lap"></span
+          ><span id="armor"></span><small id="effect"></small>
         </div>
         <div class="actions">
           <canvas
@@ -36,6 +37,8 @@
           </button>
         </div>
       </div>
+      <div id="incoming" hidden aria-hidden="true"></div>
+      <div id="reticle" hidden aria-hidden="true"></div>
       <div id="lock" hidden></div>
       <div id="gridTitle" hidden></div>
       <div id="notice"></div>
@@ -56,13 +59,17 @@
       <div id="meters" class="slab">
         <span id="speed"></span>
         <i id="rev" aria-hidden="true"></i>
-        <progress hidden id="timing" aria-label="Drift release timing" max="1" value="0"></progress>
+        <progress
+          hidden
+          id="timing"
+          aria-label="Drift release timing"
+          max="1"
+          value="0"
+        ></progress>
         <div><b id="nitro"></b></div>
         <div><b id="health"></b></div>
       </div>
-      <button id="weapon" aria-label="Switch weapon" aria-keyshortcuts="Q">
-        GUN ›
-      </button>
+      <button id="weapon" aria-keyshortcuts="Q">Power</button>
       <div class="drive right">
         <button aria-label="Brake or reverse" data-code="ArrowDown">
           <i data-lucide="octagon-minus"></i></button
@@ -71,7 +78,8 @@
         ><button aria-label="Nitro" data-code="Space">
           <i data-lucide="zap"></i></button
         ><button aria-label="Fire" data-code="KeyF">
-          <i data-lucide="rocket"></i>
+          <i data-lucide="crosshair"></i><strong id="fireLabel">Fire</strong
+          ><i id="gunHeat"></i>
         </button>
       </div>
     </div>

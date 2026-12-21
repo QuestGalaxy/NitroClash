@@ -208,10 +208,7 @@ export function rig(body, wheels, turret, jets, shadow) {
           0.12 * Math.sin(g.t * 72);
       b.position.x = -2.48 - b.scale.y * 1.3;
     }
-    const target = g.cars[c.aim];
-    const goal = target
-      ? -angle(Math.atan2(target.z - c.z, target.x - c.x) - c.h - yaw)
-      : 0;
+    const goal = -(c.gun || 0) + yaw;
     turret.rotation.y +=
       angle(goal - turret.rotation.y) * (1 - Math.exp(-dt * 16));
     if (
@@ -367,6 +364,59 @@ export function combatFX(scene, map) {
           Math.min(1, y, 7 - y) * (g.race ? 0.93 : 0.19),
         );
       }
+      for (const c of g.cars) {
+        if (c.dead) continue;
+        const x = Math.cos(c.h),
+          z = Math.sin(c.h);
+        if (c.smoke)
+          for (let i = 0; i < 12; i++) {
+            const a = (g.t + i / 12) % 1;
+            puff(
+              cam,
+              c.x - x * (3 + 10 * a),
+              1 + 2 * a,
+              c.z - z * (3 + 10 * a),
+              3 + 5 * a,
+              0xb4b4c7,
+              0.25 * (1 - a),
+            );
+          }
+        if (c.chain > 0.12 && c.drift && c.lift < 0.15) {
+          const tint =
+            c.chain > 1.8
+              ? 0xba54ff
+              : c.chain > 1.12
+                ? 0x149cff
+                : c.chain > 0.42
+                  ? 0xff5705
+                  : 0xffdc0e;
+          for (const side of [-1, 1])
+            for (let i = 0; i < 5; i++) {
+              const u = (g.t * 6 + i * 0.2) % 1;
+              puff(
+                cam,
+                c.x - x * (1.5 + u * 2) - side * z,
+                0.14 + u * 0.4,
+                c.z - z * (1.5 + u * 2) + side * x,
+                0.42 - u * 0.29,
+                tint,
+                1.55,
+              );
+            }
+        }
+      }
+      for (const p of g.ordnance)
+        if (!p.mine && !p.bullet)
+          for (let i = 1; i <= 6; i++)
+            puff(
+              cam,
+              p.x - i * Math.cos(p.h),
+              1.3,
+              p.z - i * Math.sin(p.h),
+              0.5 + i * 0.25,
+              i === 1 ? 0xff8818 : 0xbcada5,
+              0.65 / i,
+            );
       for (const e of g.events) {
         const t = g.t - e.t;
         if (e.type === "blast" || e.type === "detonate") {
@@ -385,9 +435,26 @@ export function combatFX(scene, map) {
           }
         }
         if (e.type === "shot" && t < 0.09)
-          puff(cam, e.x, 2.36, e.z, 2.7, 0xffac32, 1 - t / 0.09);
-        if (e.type === "shot" && e.to >= 0 && t > 0.1 && t < 0.27)
-          puff(cam, e.tx, 1, e.tz, 3.7, 0xff6c0a, 1 - (t - 0.1) / 0.17);
+          puff(
+            cam,
+            e.tx,
+            2.15 + g.cars[e.id].lift,
+            e.tz,
+            1.55,
+            0xffac32,
+            1 - t / 0.09,
+          );
+        if (e.type === "spark" && t < 0.21)
+          for (let i = 0; i < 8; i++)
+            puff(
+              cam,
+              e.tx + Math.sin(i * 4) * 8 * t,
+              1 + t * (i + 1),
+              e.tz + Math.cos(i * 4) * 8 * t,
+              0.32,
+              0xffb92a,
+              1 - t / 0.21,
+            );
       }
       for (const c of g.cars)
         if (!c.dead && c.hp < c.maxHp * 0.35) {

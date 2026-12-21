@@ -112,7 +112,40 @@ export function soundtrack(ctx, buffer) {
     const root = [55, 55, 65.406, 49][(i >> 3) % 4];
     if (i % 4 === 0 || i % 8 === 3 || c.boost)
       voice(root * (i % 2 ? 2 : 1), root, 0.21, 0.029, "triangle");
-    if (c.boost || c.drift || c.hp < 28)
+    if (c.boost || c.drift || c.hp < c.maxHp * 0.28)
       voice(440 * (i % 2 ? 1 : 1.5), 110, 0.046, 0.011, "square");
   };
+}
+
+// Three short voices share the pre-generated noise sample: striker, gas and tail.
+export function weaponReport(ctx, buffer, blast) {
+  for (const [delay, pitch, frequency, level, duration] of blast
+    ? [
+        [0, 1.5, 2400, 0.36, 0.16],
+        [0.012, 0.35, 440, 0.5, 0.75],
+        [0.08, 0.7, 1200, 0.19, 0.65],
+      ]
+    : [
+        [0, 2.2, 5900, 0.32, 0.043],
+        [0.005, 0.81, 1100, 0.31, 0.093],
+        [0.031, 3, 3800, 0.12, 0.037],
+      ]) {
+    const n = ctx.createBufferSource(),
+      amp = ctx.createGain(),
+      filter = ctx.createBiquadFilter();
+    n.buffer = buffer;
+    n.playbackRate.value = pitch;
+    const t = ctx.currentTime + delay;
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(frequency, t);
+    filter.frequency.exponentialRampToValueAtTime(
+      frequency * 0.3,
+      t + duration,
+    );
+    amp.gain.setValueAtTime(level, t);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    n.connect(filter).connect(amp).connect(ctx.destination);
+    n.start(t, Math.random() * 0.3);
+    n.stop(t + duration);
+  }
 }

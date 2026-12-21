@@ -94,7 +94,7 @@ public sealed partial class NitroDrive
     Texture2D disc, ring, shadow;
     readonly System.Collections.Generic.Dictionary<string, Texture2D> icons = new();
     readonly string[] buttons = { "OctagonMinus", "Wind", "Zap", "Rocket" };
-    readonly float[] centers = { 562, 665, 768, 882 };
+    readonly float[] centers = { 767, 767, 877, 877 };
     GUIStyle textStyle;
     bool muted;
     void PrepareHud()
@@ -155,7 +155,7 @@ public sealed partial class NitroDrive
         Box(new Rect(r.x, y, 4, 82), circuit ? Color.white : gold);
         var fg = circuit ? ink : Color.white;
         Icon(622, y + 41, 34, circuit ? "Flag" : "Skull", fg);
-        Text(new Rect(662, y + 4, 220, 44), circuit ? "NITRO RACE" : "DEATHMATCH", 34, fg, TextAnchor.MiddleLeft);
+        Text(new Rect(662, y + 4, 220, 44), circuit ? "COMBAT RACE" : "DEATHMATCH", 34, fg, TextAnchor.MiddleLeft);
         Text(new Rect(662, y + 42, 237, 31), circuit ? "SKULL PASS    /    3 LAPS" : "DUST CITY    /    10 KO", 17,
              circuit ? ink : gold, TextAnchor.MiddleLeft);
         Icon(894, y + 41, 22, "ChevronRight", fg);
@@ -180,11 +180,12 @@ public sealed partial class NitroDrive
             }
             Box(volume, ink);
             Icon(volume.center.x, volume.center.y, 25, muted ? "VolumeX" : "Volume2", Color.white);
-            Box(new Rect(582, 135, 343, 68), ink);
-            Text(new Rect(602, 132, 205, 65), "HAVOC", 51, Color.white, TextAnchor.MiddleLeft);
-            Text(new Rect(787, 141, 119, 55), "MK  /  03", 22, gold, TextAnchor.MiddleRight);
-            Mode(215, true);
-            Mode(307, false);
+            Box(new Rect(582, 91, 343, 62), ink);
+            Text(new Rect(602, 88, 205, 65), "HAVOC", 51, Color.white, TextAnchor.MiddleLeft);
+            Text(new Rect(787, 95, 119, 55), "V5", 22, gold, TextAnchor.MiddleRight);
+            Mode(160, true);
+            Mode(309, false);
+            if (Tap(new Rect(582, 250, 343, 51), "PURE RACE")) Launch(true, true);
             StudioControls();
             return;
         }
@@ -198,7 +199,7 @@ public sealed partial class NitroDrive
             if (Tap(new Rect(305, 224, 350, 64), done ? "REPLAY" : "RESUME", true, 29))
             {
                 if (done)
-                    Launch(race);
+                    Launch(race, pureRace);
                 else
                     paused = false;
             }
@@ -220,6 +221,17 @@ public sealed partial class NitroDrive
         Text(new Rect(89, 16, 72, 49),
              race ? $"LAP {Mathf.Min(3,1+(int)(distance/path.length))}/3" : $"{left/60:00}:{left%60:00}", 22,
              Color.white);
+        if (!pureRace && timer >= 0)
+        {
+            Box(new Rect(20, 70, 148, 28), ink);
+            Text(new Rect(20, 70, 148, 28), $"{Mathf.CeilToInt(hp*10)} HP", 18, ice);
+            if (WeaponsLive && respawn <= 0)
+            {
+                Vector3 mark = ToHud(chase.WorldToScreenPoint(car.position + Vector3.up * 1.3f +
+                    Quaternion.AngleAxis(manualAim, Vector3.up) * car.forward * 24));
+                Image(new Rect(mark.x - 12, mark.y - 12, 24, 24), ring, Color.white);
+            }
+        }
         Radar();
         if (timer > 0 && respawn <= 0 && (timer < warning || timer < disabledUntil))
         {
@@ -272,14 +284,18 @@ public sealed partial class NitroDrive
                                         : $"DRIFT  x{1+Mathf.FloorToInt(chain)}",
                  22, ice);
         }
-        if (Tap(selector, weapons[weapon] + (reload[weapon] > 0 ? $"  {reload[weapon]:0.0}" : "   >")) &&
-            !Application.isMobilePlatform)
-            weapon = (weapon + 1) % 4;
-        Box(new Rect(784, 305, 155 * (1 - reload[weapon] / delays[weapon]), 3), ice);
+        if (!pureRace)
+        {
+            if (Tap(selector, weapon > 0 ? weapons[weapon] : "POWER", weapon > 0) && !Application.isMobilePlatform)
+                usePower = true;
+            Box(new Rect(731, 238, 201 * barrelHeat, 4), cooling > 0 ? Color.red : gold);
+            Text(new Rect(754, 244, 160, 24), !WeaponsLive ? "SAFE" : cooling > 0 ? "COOLING" : "FIRE", 18, Color.white);
+        }
         DrawStick();
         for (int i = 0; i < buttons.Length; i++)
         {
-            float x = centers[i], y = i == 3 ? 409 : 423;
+            if (pureRace && i == 3) continue;
+            float x = centers[i], y = i == 3 || i == 1 ? 321 : 423;
             bool down = i == 0 ? brake : i == 1 ? drift : i == 2 ? nitro : fire;
             float d = (i == 3 ? 102 : 71) * (down ? .92f : 1);
             var r = new Rect(x - d / 2, y - d / 2, d, d);

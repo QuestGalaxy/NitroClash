@@ -57,7 +57,8 @@ try {
   });
   const root = server.resolvedUrls.local[0];
   for (const [width, height, mode] of [
-    [320, 568, "race"],
+    [320, 568, "pure"],
+    [390, 844, "race"],
     [390, 844, "deathmatch"],
     [844, 390, "race"],
     [1280, 720, "race"],
@@ -80,7 +81,11 @@ try {
     await p.locator("[data-action=play]").waitFor({ timeout: 60000 });
     assert.match(
       await p.locator(".mode.selected").innerText(),
-      mode === "race" ? /SKULL PASS/i : /DUST CITY/i,
+      mode === "pure"
+        ? /PURE RACE/i
+        : mode === "race"
+          ? /COMBAT RACE/i
+          : /DUST CITY/i,
     );
     assert.equal(await p.locator("[data-action=lan]").count(), 0);
     await p.waitForTimeout(500);
@@ -100,10 +105,12 @@ try {
       /^[1-9]/.test(document.querySelector("#speed").textContent),
     );
     await p.screenshot({ path: folder + "/game-" + width + ".png" });
-    await p.locator("#weapon").click();
-    await p.waitForFunction(() =>
-      document.querySelector("#weapon").textContent.includes("ROCKET"),
+    assert.equal(await p.locator("#weapon").isVisible(), mode !== "pure");
+    assert.equal(
+      await p.locator("[data-code=KeyF]").isVisible(),
+      mode !== "pure",
     );
+    if (mode !== "pure") assert.ok(await p.locator("#weapon").isDisabled());
     await p.locator("#pause").click();
     await p.locator("[data-action=hand]").click();
     await p.locator("[data-action=graphics]").click();

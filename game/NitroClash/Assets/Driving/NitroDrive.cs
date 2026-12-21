@@ -34,8 +34,7 @@ public sealed partial class NitroDrive : MonoBehaviour
             w.part.position = hub;
             w.part.rotation = frame * w.rest;
         }
-        var aim =
-            lockOn >= 0 ? car.InverseTransformDirection(rivals[lockOn].root.position - car.position) : Vector3.forward;
+        var aim = Quaternion.Euler(0, manualAim, 0) * Vector3.forward;
         gunAngle = Mathf.LerpAngle(gunAngle, Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg, dt * 16);
         recoil = Mathf.MoveTowards(recoil, 0, dt * .97f);
         foreach (var turret in turrets)
@@ -155,7 +154,7 @@ public sealed partial class NitroDrive : MonoBehaviour
     {
         public Transform root;
         public float line, pace, sideSpeed, reserve;
-        public bool push;
+        public bool push, armedPower;
         public Flight jump;
         public float progress, hp = 100, sleep, cool;
         public int kills, target;
@@ -228,7 +227,8 @@ public sealed partial class NitroDrive : MonoBehaviour
                 var victim = rivals[0];
                 victim.guard = 0;
                 victim.root.position = car.position + car.forward * 14;
-                fire = true;
+                timer = 10;
+                usePower = true;
                 weapon = 1;
                 Arsenal(.016f, 0);
                 fire = false;
@@ -237,10 +237,12 @@ public sealed partial class NitroDrive : MonoBehaviour
                 if (victim.hp >= 100)
                     throw new InvalidOperationException("Rocket");
                 weapon = 3;
-                fire = true;
+                usePower = true;
                 Arsenal(.016f, 0);
                 if (stun[0] <= 0)
                     throw new InvalidOperationException("EMP");
+                victim.hp = 10;
+                usePower = true;
                 weapon = 2;
                 Arsenal(.016f, 0);
                 victim.root.position = mines[0].position;
@@ -261,6 +263,12 @@ public sealed partial class NitroDrive : MonoBehaviour
                 if (!(tyreGrip > .61f && tyreGrip < 1))
                     throw new InvalidOperationException("Split grip");
                 Debug.Log("NITRO STREET and suspension passed");
+                Launch(true, true);
+                timer = 10;
+                fire = true;
+                Arsenal(.016f, 0);
+                if (reload[0] > 0 || WeaponsLive) throw new InvalidOperationException("Pure Race armed");
+                Debug.Log("NITRO PURE RACE passed");
                 foreach (bool circuit in new[] { true, false })
                 {
                     Launch(circuit);
@@ -329,9 +337,10 @@ public sealed partial class NitroDrive : MonoBehaviour
         ResetCinema();
         ResetRoad();
     }
-    void Launch(bool circuit)
+    void Launch(bool circuit, bool pure = false)
     {
         Menu();
+        pureRace = pure;
         race = circuit;
         stage = stages[race ? 0 : 1];
         stage.Construct();
@@ -358,7 +367,7 @@ public sealed partial class NitroDrive : MonoBehaviour
             b.line = 6.7f * Mathf.Sin(i * 1.79f);
             b.pace = b.sideSpeed = 0;
             b.reserve = 73;
-            b.push = false;
+            b.armedPower = b.push = false;
             b.jump = default;
             b.hp = 100;
             b.sleep = 0;
@@ -400,11 +409,7 @@ public sealed partial class NitroDrive : MonoBehaviour
         input = (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D) ? 1 : 0) -
                 (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A) ? 1 : 0);
         nitro = Input.GetKey(KeyCode.Space);
-        if (Input.GetKeyDown(KeyCode.Q))
-            weapon = (weapon + 1) % 4;
-        for (int i = 0; i < 4; i++)
-            if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i)))
-                weapon = i;
+        if (Input.GetKeyDown(KeyCode.Q)) usePower = true;
         fire = Input.GetKey(KeyCode.F);
         brake = Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S);
         drift = Input.GetKey(KeyCode.LeftShift);
@@ -462,7 +467,9 @@ public sealed partial class NitroDrive : MonoBehaviour
     }
     void ReleaseSteering()
     {
-        fire = nitro = brake = drift = false;
+        fire = nitro = brake = drift = usePower = false;
+        firingFinger = null;
+        manualAim = 0;
         input = stickOffset = 0;
         steeringFinger = null;
         steeringMouse = false;
@@ -477,11 +484,14 @@ public sealed partial class NitroDrive : MonoBehaviour
         if (suspended)
             ReleaseSteering();
     }
-    readonly Rect selector = new Rect(784, 258, 155, 50);
+    readonly Rect selector = new Rect(731, 184, 201, 56);
+    int? firingFinger;
+    float manualAim, dragOrigin;
     bool reviewDrift;
     void ReadSteering()
     {
-        bool hasOwner = false;
+        bool hasOwner = false, hasFire = false;
+        manualAim = Input.GetKey(KeyCode.J) ? -13 : Input.GetKey(KeyCode.L) ? 13 : 0;
         Vector2 pointer = default;
         for (int ti = 0; ti < Input.touchCount; ti++)
         {
@@ -498,18 +508,23 @@ public sealed partial class NitroDrive : MonoBehaviour
                 continue;
             }
             if (touch.phase == TouchPhase.Began && selector.Contains(p))
-                weapon = (weapon + 1) % 4;
-            if (p.y < 320)
-                continue;
-            if (p.x > 815)
-                fire = true;
-            else if (p.x > 716)
-                nitro = true;
-            else if (p.x > 615)
-                drift = true;
-            else if (p.x > 510)
-                brake = true;
+                usePower = true;
+            if (!pureRace && firingFinger == null && touch.phase == TouchPhase.Began &&
+                (p - new Vector2(877,321)).sqrMagnitude <= 55 * 55)
+            {
+                firingFinger = touch.fingerId;
+                dragOrigin = p.x;
+            }
+            if (firingFinger == touch.fingerId)
+            {
+                hasFire = fire = true;
+                manualAim = Mathf.Clamp((p.x - dragOrigin) * .23f, -22, 22);
+            }
+            else if ((p - new Vector2(767,321)).sqrMagnitude < 47 * 47) drift = true;
+            else if ((p - new Vector2(877,423)).sqrMagnitude < 47 * 47) nitro = true;
+            else if ((p - new Vector2(767,423)).sqrMagnitude < 47 * 47) brake = true;
         }
+        if (!hasFire) firingFinger = null;
         if (!hasOwner)
             steeringFinger = null;
         if (Input.touchCount > 0 || !Input.GetMouseButton(0))
@@ -557,13 +572,13 @@ public sealed partial class NitroDrive : MonoBehaviour
                 done = true;
             return;
         }
-        bool boost = timer >= disabledUntil && nitro && fuel > 0 && !brake;
+        bool boost = nitro && fuel > 0 && !brake;
         Transmission(dt, boost);
         fuel = Mathf.Clamp(fuel + dt * (boost ? -35 : (inWake ? 7 : 0) + (nitro ? 0 : 2.5f)), 0, 100);
         ContactPatch(dt);
         float target = brake ? (race ? 8 : -10)
                              : (race ? 49 : 32) + (boost       ? 15 + 3 * boostStage
-                                                   : drift     ? -8
+                                                   : drift     ? -6
                                                    : surge > 0 ? 11
                                                    : inWake    ? 4
                                                                : 0);

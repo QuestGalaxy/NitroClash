@@ -107,6 +107,20 @@ public sealed partial class NitroDrive
             p.y = 1.36f + .17f * Mathf.Sin(timer * 3 + i);
             t.position = p;
             t.rotation = Quaternion.Euler(45, timer * 104, 45);
+            if (!pureRace && i % 3 == 1)
+            {
+                if (weapon == 0 && respawn <= 0 && (p - car.position).sqrMagnitude < 9)
+                    weapon = 1 + (i / 3 + (int)timer) % 3;
+                else
+                {
+                    var bot = rivals.Find(b => !b.armedPower && b.sleep <= 0 && (p - b.root.position).sqrMagnitude < 9);
+                    if (bot == null) continue;
+                    bot.armedPower = true;
+                }
+                waits[i] = race ? 3 : 6;
+                t.gameObject.SetActive(false);
+                continue;
+            }
             if (respawn <= 0 && (p - car.position).sqrMagnitude < 9)
             {
                 waits[i] = race ? 4 : 7;
